@@ -109,9 +109,20 @@ def _process_leased_batch(
     ready_jobs: list[LeasedJob] = []
     judge_calls = 0
 
+    meta_map = queue.get_calls_with_meta_batch([j.call_key for j in jobs])
+    cap_requests: list[tuple[str, str, str, str, int]] = []
+    for job in jobs:
+        loaded = meta_map.get(job.call_key)
+        if loaded is not None and not isinstance(loaded, Exception):
+            rec = loaded[0]
+            lday, lwk = _local_day_week(rec.start_utc, rec.customer_tz)
+            ts_ns = int(rec.start_utc.timestamp() * 1_000_000_000)
+            cap_requests.append((job.call_key, rec.customer_ref_hash, lday, lwk, ts_ns))
+    cap_map = ledger.count_caps_batch(cap_requests)
+
     for job in jobs:
         try:
-            loaded = queue.get_call_with_meta(job.call_key)
+            loaded = meta_map.get(job.call_key)
             if loaded is None:
                 queue.fail(
                     call_key=job.call_key,
@@ -119,6 +130,8 @@ def _process_leased_batch(
                     reason="POISON: call payload missing from SQLite store",
                 )
                 continue
+            if isinstance(loaded, Exception):
+                raise loaded
             record, pii_events, conflicting = loaded
             body, used_judge = evaluate_call_verdict(
                 call_key=job.call_key,
@@ -134,6 +147,7 @@ def _process_leased_batch(
                 thresholds=thresholds,
                 calibration_card_id=cal_id,
                 ledger=ledger,
+                cap_counts=cap_map.get(job.call_key),
             )
             if used_judge:
                 judge_calls += 1

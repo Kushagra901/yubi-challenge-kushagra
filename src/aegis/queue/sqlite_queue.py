@@ -278,6 +278,98 @@ class SQLiteQueue:
         outcome: EnqueueOutcome = self._run_write(_tx)
         return outcome
 
+    def enqueue_batch(
+        self,
+        items: Sequence[
+            tuple[str, str, str, int, CallRecord, bool, tuple[dict[str, Any], ...]]
+        ],
+    ) -> list[EnqueueOutcome]:
+        """Atomically enqueue a batch of validated records in one transaction (exact I-01/I-02)."""
+        if not items:
+            return []
+        prepared = [
+            (
+                ck,
+                cid,
+                ch,
+                sh,
+                rec.model_dump_json(),
+                canonical_json(rec.unknown_fields),
+                json.dumps(list(pevs), sort_keys=True, separators=(",", ":")),
+                int(reord),
+            )
+            for ck, cid, ch, sh, rec, reord, pevs in items
+        ]
+
+        def _tx(conn: sqlite3.Connection) -> list[EnqueueOutcome]:
+            seq_row = conn.execute(
+                "SELECT COALESCE(MAX(created_seq), 0) FROM jobs"
+            ).fetchone()
+            next_seq = int(seq_row[0]) + 1
+            outcomes: list[EnqueueOutcome] = []
+
+            for ck, cid, ch, sh, pjson, ujson, pevjson, reord_i in prepared:
+                existing = conn.execute(
+                    "SELECT 1 FROM jobs WHERE call_key = ?",
+                    (ck,),
+                ).fetchone()
+                if existing is not None:
+                    outcomes.append(
+                        EnqueueOutcome(inserted=False, duplicate=True, conflicting_duplicate=False)
+                    )
+                    continue
+
+                conflict_row = conn.execute(
+                    "SELECT 1 FROM jobs WHERE call_id = ? LIMIT 1",
+                    (cid,),
+                ).fetchone()
+                conflicting = conflict_row is not None
+                if conflicting:
+                    conn.execute(
+                        "UPDATE jobs SET conflicting_duplicate = 1 WHERE call_id = ?",
+                        (cid,),
+                    )
+
+                cur = conn.execute(
+                    """
+                    INSERT INTO jobs (
+                        call_key, call_id, content_hash, shard, status, attempts,
+                        fence, conflicting_duplicate, created_seq
+                    )
+                    VALUES (?, ?, ?, ?, 'PENDING', 0, 0, ?, ?)
+                    ON CONFLICT(call_key) DO NOTHING
+                    """,
+                    (ck, cid, ch, sh, int(conflicting), next_seq),
+                )
+                if cur.rowcount == 0:
+                    outcomes.append(
+                        EnqueueOutcome(inserted=False, duplicate=True, conflicting_duplicate=False)
+                    )
+                    continue
+
+                next_seq += 1
+                conn.execute(
+                    """
+                    INSERT INTO calls (
+                        call_key, call_id, content_hash, payload_json,
+                        unknown_fields_json, pii_events_json, reordered
+                    )
+                    VALUES (?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (ck, cid, ch, pjson, ujson, pevjson, reord_i),
+                )
+                outcomes.append(
+                    EnqueueOutcome(
+                        inserted=True,
+                        duplicate=False,
+                        conflicting_duplicate=conflicting,
+                    )
+                )
+            return outcomes
+
+        batch_outcomes: list[EnqueueOutcome] = self._run_write(_tx)
+        return batch_outcomes
+
     def record_ingest_dlq(
         self,
         *,
@@ -644,6 +736,44 @@ class SQLiteQueue:
             for ev in raw_events
         )
         return record, events, bool(row[2])
+
+    def get_calls_with_meta_batch(
+        self, call_keys: Sequence[str]
+    ) -> dict[str, tuple[CallRecord, tuple[PIIEvent, ...], bool] | Exception]:
+        """Bulk-fetch stored calls + PII metadata + conflict flags for a batch of call_keys."""
+        if not call_keys:
+            return {}
+        placeholders = ",".join("?" for _ in call_keys)
+        with closing(self._connect()) as conn:
+            rows = conn.execute(
+                f"""
+                SELECT c.call_key, c.payload_json, c.pii_events_json, j.conflicting_duplicate
+                FROM calls AS c
+                JOIN jobs AS j ON j.call_key = c.call_key
+                WHERE c.call_key IN ({placeholders})
+                """,
+                tuple(call_keys),
+            ).fetchall()
+        out: dict[str, tuple[CallRecord, tuple[PIIEvent, ...], bool] | Exception] = {}
+        for r in rows:
+            ck = str(r[0])
+            try:
+                record = CallRecord.model_validate_json(str(r[1]))
+                raw_events: list[dict[str, Any]] = json.loads(str(r[2]))
+                events = tuple(
+                    PIIEvent(
+                        type=str(ev["type"]),
+                        turn_idx=int(ev["turn_idx"]),
+                        speaker=str(ev["speaker"]),
+                        orig_span=(int(ev["orig_span"][0]), int(ev["orig_span"][1])),
+                        fingerprint=str(ev["fingerprint"]),
+                    )
+                    for ev in raw_events
+                )
+                out[ck] = (record, events, bool(r[3]))
+            except Exception as exc:
+                out[ck] = exc
+        return out
 
     def list_job_call_keys(
         self,

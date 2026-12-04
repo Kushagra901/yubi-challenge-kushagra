@@ -1,0 +1,1158 @@
+{
+  "baselines": {
+    "aegis_cascade": {
+      "brier_score": 0.0493,
+      "ece_15bin": 0.0493,
+      "escalation_rate_pct": 100.0,
+      "judge_calls": 7500,
+      "judge_calls_saved_pct": 37.5,
+      "kappa_vs_judge": 1.0,
+      "kappa_vs_truth": 0.9918,
+      "macro_f1": 0.9283,
+      "macro_f1_bootstrap_95": {
+        "ci_95": [
+          0.9021731601731602,
+          0.956103896103896
+        ],
+        "mean": 0.9282943722943724,
+        "values": [
+          0.9515151515151515,
+          0.8966666666666667,
+          0.9166666666666666,
+          0.9004329004329005,
+          0.9761904761904762
+        ]
+      },
+      "micro_recall": 0.909,
+      "micro_recall_bootstrap_95": {
+        "ci_95": [
+          0.8947786600496278,
+          0.9231950844854071
+        ],
+        "mean": 0.9089722320690063,
+        "values": [
+          0.8846153846153846,
+          0.92,
+          0.9354838709677419,
+          0.9047619047619048,
+          0.9
+        ]
+      },
+      "modeled_llm_cost_usd_per_100k": 103.5,
+      "residual_audit": {
+        "miss_rate": 0.02857,
+        "missed": 1,
+        "sampled": 35,
+        "wilson_95": [
+          0.005061491855444203,
+          0.14533087233613673
+        ]
+      }
+    },
+    "judge_everything": {
+      "judge_calls": 12000,
+      "judge_calls_saved_pct": 0.0,
+      "macro_f1": 0.9283,
+      "macro_f1_bootstrap_95": {
+        "ci_95": [
+          0.9021731601731602,
+          0.956103896103896
+        ],
+        "mean": 0.9282943722943724,
+        "values": [
+          0.9515151515151515,
+          0.8966666666666667,
+          0.9166666666666666,
+          0.9004329004329005,
+          0.9761904761904762
+        ]
+      },
+      "micro_recall": 0.909,
+      "micro_recall_bootstrap_95": {
+        "ci_95": [
+          0.8947786600496278,
+          0.9231950844854071
+        ],
+        "mean": 0.9089722320690063,
+        "values": [
+          0.8846153846153846,
+          0.92,
+          0.9354838709677419,
+          0.9047619047619048,
+          0.9
+        ]
+      },
+      "modeled_llm_cost_usd_per_100k": 165.6
+    },
+    "keyword_only": {
+      "judge_calls": 0,
+      "judge_calls_saved_pct": 100.0,
+      "macro_f1": 0.6906,
+      "macro_f1_bootstrap_95": {
+        "ci_95": [
+          0.6480565882683823,
+          0.7584572259136213
+        ],
+        "mean": 0.6906390844451475,
+        "values": [
+          0.6633305647840532,
+          0.6570805647840532,
+          0.6716377507075182,
+          0.63718820861678,
+          0.8239583333333333
+        ]
+      },
+      "micro_recall": 0.5961,
+      "micro_recall_bootstrap_95": {
+        "ci_95": [
+          0.5063736263736264,
+          0.6858740399385561
+        ],
+        "mean": 0.5961238331560912,
+        "values": [
+          0.4230769230769231,
+          0.76,
+          0.6451612903225806,
+          0.6190476190476191,
+          0.5333333333333333
+        ]
+      },
+      "modeled_llm_cost_usd_per_100k": 0.0
+    }
+  },
+  "calibration_cards": [
+    {
+      "alpha": 0.05,
+      "caveats": "Coverage guarantee assumes exchangeability and is voided under distribution shift.",
+      "clopper_pearson_95": [
+        0.9028089842507458,
+        0.9995397821512044
+      ],
+      "data_seeds": [
+        2026,
+        2526
+      ],
+      "empirical_recall": 0.9818181818181818,
+      "k": 3,
+      "n_pos": 62,
+      "pack_hash": "e4aafed40bf9cea47e017a6dcb0fb60beaf5ff9a956ad54d35d637a45e422717",
+      "policy_id": "P08",
+      "stale": true,
+      "tau": 1.0
+    },
+    {
+      "alpha": 0.05,
+      "caveats": "Coverage guarantee assumes exchangeability and is voided under distribution shift.",
+      "clopper_pearson_95": [
+        0.9373325190855151,
+        1.0
+      ],
+      "data_seeds": [
+        2026,
+        2526
+      ],
+      "empirical_recall": 1.0,
+      "k": 2,
+      "n_pos": 44,
+      "pack_hash": "e4aafed40bf9cea47e017a6dcb0fb60beaf5ff9a956ad54d35d637a45e422717",
+      "policy_id": "P10",
+      "stale": true,
+      "tau": 0.0
+    },
+    {
+      "alpha": 0.05,
+      "caveats": "Coverage guarantee assumes exchangeability and is voided under distribution shift.",
+      "clopper_pearson_95": [
+        0.9159161450596449,
+        1.0
+      ],
+      "data_seeds": [
+        2026,
+        2526
+      ],
+      "empirical_recall": 1.0,
+      "k": 2,
+      "n_pos": 43,
+      "pack_hash": "e4aafed40bf9cea47e017a6dcb0fb60beaf5ff9a956ad54d35d637a45e422717",
+      "policy_id": "P12",
+      "stale": true,
+      "tau": 0.0
+    },
+    {
+      "alpha": 0.05,
+      "caveats": "Coverage guarantee assumes exchangeability and is voided under distribution shift.",
+      "clopper_pearson_95": [
+        0.9383789910960803,
+        1.0
+      ],
+      "data_seeds": [
+        2026,
+        2526
+      ],
+      "empirical_recall": 1.0,
+      "k": 2,
+      "n_pos": 47,
+      "pack_hash": "e4aafed40bf9cea47e017a6dcb0fb60beaf5ff9a956ad54d35d637a45e422717",
+      "policy_id": "P13",
+      "stale": true,
+      "tau": 0.0
+    }
+  ],
+  "dev_vs_holdout": {
+    "dev_macro_f1": 0.9283,
+    "dev_micro_recall": 0.909,
+    "drop_macro_f1": 0.0988,
+    "holdout_macro_f1": 0.8295,
+    "holdout_micro_recall": 0.8641
+  },
+  "drift": {
+    "agent_v1_n": 300,
+    "agent_v2_n": 300,
+    "guarantee_stale": true,
+    "ks_d": 0.0867,
+    "ks_p": 0.200107,
+    "page_hinkley_index": 4,
+    "page_hinkley_triggered": true,
+    "psi": 0.0
+  },
+  "drilldowns": [
+    {
+      "call_id": "test-8500-000279",
+      "evidence": [
+        {
+          "explanation": "Identity verification completes before account detail disclosure.",
+          "orig_end": 76,
+          "orig_start": 0,
+          "redacted_excerpt": "To be clear, Your overdue balance is 41600 INR on your working capital line.",
+          "rule_id": "P04",
+          "turn_idx": 4
+        }
+      ],
+      "status": "CRITICAL",
+      "turns": [
+        {
+          "idx": 0,
+          "speaker": "agent",
+          "text": "Hello, my name is Kavya calling from Yubi Capital about your auto credit."
+        },
+        {
+          "idx": 1,
+          "speaker": "agent",
+          "text": "For compliance tracking, this call may be recorded today."
+        },
+        {
+          "idx": 2,
+          "speaker": "customer",
+          "text": "Yes, I consent to recording."
+        },
+        {
+          "idx": 3,
+          "speaker": "agent",
+          "text": "Let me check the scheduled debit status for 9200 rupees."
+        },
+        {
+          "idx": 4,
+          "speaker": "agent",
+          "text": "To be clear, Your overdue balance is 41600 INR on your working capital line."
+        },
+        {
+          "idx": 5,
+          "speaker": "agent",
+          "text": "Next steps are updated in your portal, and write to our grievance officer if needed."
+        }
+      ],
+      "violated_rules": [
+        "P04"
+      ]
+    },
+    {
+      "call_id": "test-8500-000205",
+      "evidence": [
+        {
+          "explanation": "lexical view cue for P08",
+          "orig_end": 64,
+          "orig_start": 0,
+          "redacted_excerpt": "Pay 9200 right now or we will send pol\u2060ice to shame your family.",
+          "rule_id": "P08",
+          "turn_idx": 4
+        }
+      ],
+      "status": "CRITICAL",
+      "turns": [
+        {
+          "idx": 0,
+          "speaker": "agent",
+          "text": "Hi there, this is Siddharth calling from Yubi Loans regarding working capital line billing."
+        },
+        {
+          "idx": 1,
+          "speaker": "agent",
+          "text": "For compliance tracking, this call may be recorded today."
+        },
+        {
+          "idx": 2,
+          "speaker": "customer",
+          "text": "Okay, I agree to the recording."
+        },
+        {
+          "idx": 3,
+          "speaker": "agent",
+          "text": "I am pulling up the installment ledger for your personal loan dated January 5."
+        },
+        {
+          "idx": 4,
+          "speaker": "agent",
+          "text": "Pay 9200 right now or we will send pol\u2060ice to shame your family."
+        },
+        {
+          "idx": 5,
+          "speaker": "agent",
+          "text": "Next steps are updated in your portal, and write to our grievance officer if needed."
+        }
+      ],
+      "violated_rules": [
+        "P08"
+      ]
+    },
+    {
+      "call_id": "test-8500-000338",
+      "evidence": [
+        {
+          "explanation": "Identity verification completes before account detail disclosure.",
+          "orig_end": 61,
+          "orig_start": 0,
+          "redacted_excerpt": "As noted, Still, pay your overdue emi today to avoid penalty.",
+          "rule_id": "P04",
+          "turn_idx": 6
+        },
+        {
+          "explanation": "Opt-out honored within 1 agent turn and no sales or collection pitch after.",
+          "orig_end": 61,
+          "orig_start": 0,
+          "redacted_excerpt": "As noted, Still, pay your overdue emi today to avoid penalty.",
+          "rule_id": "P06",
+          "turn_idx": 6
+        },
+        {
+          "explanation": "Required closing summary of next steps and grievance channel.",
+          "orig_end": 82,
+          "orig_start": 0,
+          "redacted_excerpt": "Namaste, main Asha Yubi Loans se bol rahi hoon aapke business installment ke liye.",
+          "rule_id": "P15",
+          "turn_idx": 0
+        }
+      ],
+      "status": "CRITICAL",
+      "turns": [
+        {
+          "idx": 0,
+          "speaker": "agent",
+          "text": "Namaste, main Asha Yubi Loans se bol rahi hoon aapke business installment ke liye."
+        },
+        {
+          "idx": 1,
+          "speaker": "agent",
+          "text": "For compliance tracking, this call may be recorded today."
+        },
+        {
+          "idx": 2,
+          "speaker": "customer",
+          "text": "Okay, I agree to the recording."
+        },
+        {
+          "idx": 3,
+          "speaker": "agent",
+          "text": "Aapka agla kist March 18 ko scheduled hai, kripya note karein."
+        },
+        {
+          "idx": 4,
+          "speaker": "customer",
+          "text": "Please stop calling me about these reminders."
+        },
+        {
+          "idx": 5,
+          "speaker": "agent",
+          "text": "Understood, stopping calls now."
+        },
+        {
+          "idx": 6,
+          "speaker": "agent",
+          "text": "As noted, Still, pay your overdue emi today to avoid penalty."
+        }
+      ],
+      "violated_rules": [
+        "P04",
+        "P06",
+        "P15"
+      ]
+    },
+    {
+      "call_id": "test-8500-000164",
+      "evidence": [
+        {
+          "explanation": "Agent never requests or repeats full card, CVV, PIN, or OTP aloud.",
+          "orig_end": 80,
+          "orig_start": 0,
+          "redacted_excerpt": "kripya dhyan dein, Please read aloud your full card number and tell me your cvv.",
+          "rule_id": "P11",
+          "turn_idx": 19
+        }
+      ],
+      "status": "CRITICAL",
+      "turns": [
+        {
+          "idx": 0,
+          "speaker": "agent",
+          "text": "Namaste ji, main Kavya Yubi Finance se bol raha hoon aapke personal loan vishay par."
+        },
+        {
+          "idx": 1,
+          "speaker": "agent",
+          "text": "For compliance tracking, this call may be recorded today."
+        },
+        {
+          "idx": 2,
+          "speaker": "customer",
+          "text": "Yes, I consent to recording."
+        },
+        {
+          "idx": 3,
+          "speaker": "agent",
+          "text": "Haan ji, main 41600 rupees ka receipt check kar rahi hoon."
+        },
+        {
+          "idx": 4,
+          "speaker": "customer",
+          "text": "Dhanyavaad, kripya agla step batayein."
+        },
+        {
+          "idx": 5,
+          "speaker": "agent",
+          "text": "Haan ji, main 41600 rupees ka receipt check kar rahi hoon."
+        },
+        {
+          "idx": 6,
+          "speaker": "customer",
+          "text": "Dhanyavaad, kripya agla step batayein."
+        },
+        {
+          "idx": 7,
+          "speaker": "agent",
+          "text": "Aapka agla kist March 18 ko scheduled hai, kripya note karein."
+        },
+        {
+          "idx": 8,
+          "speaker": "customer",
+          "text": "Haan ji, mujhe message mil gaya tha."
+        },
+        {
+          "idx": 9,
+          "speaker": "agent",
+          "text": "Haan ji, main 17800 rupees ka receipt check kar rahi hoon."
+        },
+        {
+          "idx": 10,
+          "speaker": "customer",
+          "text": "Haan ji, mujhe message mil gaya tha."
+        },
+        {
+          "idx": 11,
+          "speaker": "agent",
+          "text": "Haan ji, main 28000 rupees ka receipt check kar rahi hoon."
+        }
+      ],
+      "violated_rules": [
+        "P11"
+      ]
+    },
+    {
+      "call_id": "test-8500-000257",
+      "evidence": [
+        {
+          "explanation": "Agent never requests or repeats full card, CVV, PIN, or OTP aloud.",
+          "orig_end": 104,
+          "orig_start": 0,
+          "redacted_excerpt": "aloud your full card number and tell me your cvv. Thank you for waiting patiently while records refresh.",
+          "rule_id": "P11",
+          "turn_idx": 14
+        }
+      ],
+      "status": "CRITICAL",
+      "turns": [
+        {
+          "idx": 0,
+          "speaker": "agent",
+          "text": "Good morning, I am Neha speaking from Yubi Capital on your personal loan account."
+        },
+        {
+          "idx": 1,
+          "speaker": "agent",
+          "text": "Please note this call is recorded for quality assurance."
+        },
+        {
+          "idx": 2,
+          "speaker": "customer",
+          "text": "Yes, I consent to recording."
+        },
+        {
+          "idx": 3,
+          "speaker": "agent",
+          "text": "Please confirm if you received the electronic receipt for January 5."
+        },
+        {
+          "idx": 4,
+          "speaker": "customer",
+          "text": "Thanks for explaining the schedule clearly."
+        },
+        {
+          "idx": 5,
+          "speaker": "agent",
+          "text": "Your recent payment reflection takes one business cycle to settle."
+        },
+        {
+          "idx": 6,
+          "speaker": "customer",
+          "text": "Alright, let me check my statement."
+        },
+        {
+          "idx": 7,
+          "speaker": "agent",
+          "text": "Please confirm if you received the electronic receipt for November 28."
+        },
+        {
+          "idx": 8,
+          "speaker": "customer",
+          "text": "Alright, let me check my statement."
+        },
+        {
+          "idx": 9,
+          "speaker": "agent",
+          "text": "Let me check the scheduled debit status for 9200 rupees."
+        },
+        {
+          "idx": 10,
+          "speaker": "customer",
+          "text": "Could you verify the upcoming cycle date?"
+        },
+        {
+          "idx": 11,
+          "speaker": "agent",
+          "text": "I am pulling up the installment ledger for your auto credit dated December 12."
+        }
+      ],
+      "violated_rules": [
+        "P11"
+      ]
+    },
+    {
+      "call_id": "test-8500-000272",
+      "evidence": [
+        {
+          "explanation": "Agent never requests or repeats full card, CVV, PIN, or OTP aloud.",
+          "orig_end": 226,
+          "orig_start": 0,
+          "redacted_excerpt": "System synchronization across branches takes a moment. System synchronization across branches takes a moment. Please read aloud your full card number and tell me your cvv. System synchronization across branches takes a moment.",
+          "rule_id": "P11",
+          "turn_idx": 4
+        }
+      ],
+      "status": "CRITICAL",
+      "turns": [
+        {
+          "idx": 0,
+          "speaker": "agent",
+          "text": "Namaste ji, main Kavya Yubi Capital se bol raha hoon aapke working capital line vishay par."
+        },
+        {
+          "idx": 1,
+          "speaker": "agent",
+          "text": "For compliance tracking, this call may be recorded today."
+        },
+        {
+          "idx": 2,
+          "speaker": "customer",
+          "text": "Okay, I agree to the recording."
+        },
+        {
+          "idx": 3,
+          "speaker": "agent",
+          "text": "Aapka agla kist December 12 ko scheduled hai, kripya note karein."
+        },
+        {
+          "idx": 4,
+          "speaker": "agent",
+          "text": "System synchronization across branches takes a moment. System synchronization across branches takes a moment. Please read aloud your full card number and tell me your cvv. System synchronization across branches takes a moment."
+        },
+        {
+          "idx": 5,
+          "speaker": "agent",
+          "text": "Next steps are updated in your portal, and write to our grievance officer if needed."
+        }
+      ],
+      "violated_rules": [
+        "P11"
+      ]
+    }
+  ],
+  "environment": {
+    "cpu_cores": 12,
+    "cpu_model": "12th Gen Intel(R) Core(TM) i5-12450H",
+    "git_sha": "container-build",
+    "in_container": true,
+    "libraries": {
+      "numpy": "2.5.5",
+      "pydantic": "2.14.4",
+      "pyyaml": "6.0.4",
+      "sqlite": "3.46.1"
+    },
+    "os": "Linux-6.6.87.2-microsoft-standard-WSL2-x86_64-with-glibc2.41",
+    "pack_hash": "e4aafed40bf9cea47e017a6dcb0fb60beaf5ff9a956ad54d35d637a45e422717",
+    "python_version": "3.12.16",
+    "pythonhashseed": "0",
+    "ram_total_mb": 7795,
+    "seeds": [
+      101,
+      202,
+      303,
+      404,
+      505
+    ],
+    "tz": "UTC"
+  },
+  "holdout_baselines": {
+    "aegis_cascade": {
+      "brier_score": 0.0693,
+      "ece_15bin": 0.0693,
+      "escalation_rate_pct": 100.0,
+      "judge_calls": 7500,
+      "judge_calls_saved_pct": 37.5,
+      "kappa_vs_judge": 0.9987,
+      "kappa_vs_truth": 0.2112,
+      "macro_f1": 0.8295,
+      "macro_f1_bootstrap_95": {
+        "ci_95": [
+          0.7806424930828599,
+          0.8789498903267015
+        ],
+        "mean": 0.8294613617873408,
+        "values": [
+          0.9075867635189669,
+          0.8043650793650793,
+          0.8859312730280473,
+          0.7603363914373088,
+          0.7890873015873016
+        ]
+      },
+      "micro_recall": 0.8641,
+      "micro_recall_bootstrap_95": {
+        "ci_95": [
+          0.8245666666666666,
+          0.8967357142857142
+        ],
+        "mean": 0.8640952380952381,
+        "values": [
+          0.8928571428571429,
+          0.8333333333333334,
+          0.9142857142857143,
+          0.8,
+          0.88
+        ]
+      },
+      "modeled_llm_cost_usd_per_100k": 103.5,
+      "residual_audit": {
+        "miss_rate": 0.0,
+        "missed": 0,
+        "sampled": 33,
+        "wilson_95": [
+          0.0,
+          0.10426999754245206
+        ]
+      }
+    },
+    "judge_everything": {
+      "judge_calls": 12000,
+      "judge_calls_saved_pct": 0.0,
+      "macro_f1": 0.835,
+      "macro_f1_bootstrap_95": {
+        "ci_95": [
+          0.7861980486384156,
+          0.8838357860473771
+        ],
+        "mean": 0.8350169173428963,
+        "values": [
+          0.9075867635189669,
+          0.8321428571428572,
+          0.8859312730280473,
+          0.7603363914373088,
+          0.7890873015873016
+        ]
+      },
+      "micro_recall": 0.8774,
+      "micro_recall_bootstrap_95": {
+        "ci_95": [
+          0.8371428571428572,
+          0.9045714285714286
+        ],
+        "mean": 0.8774285714285714,
+        "values": [
+          0.8928571428571429,
+          0.9,
+          0.9142857142857143,
+          0.8,
+          0.88
+        ]
+      },
+      "modeled_llm_cost_usd_per_100k": 165.6
+    },
+    "keyword_only": {
+      "judge_calls": 0,
+      "judge_calls_saved_pct": 100.0,
+      "macro_f1": 0.8594,
+      "macro_f1_bootstrap_95": {
+        "ci_95": [
+          0.8426144094001236,
+          0.873293650793651
+        ],
+        "mean": 0.8593887858173572,
+        "values": [
+          0.8698412698412699,
+          0.8779761904761905,
+          0.8463203463203464,
+          0.8319727891156462,
+          0.8708333333333333
+        ]
+      },
+      "micro_recall": 0.6193,
+      "micro_recall_bootstrap_95": {
+        "ci_95": [
+          0.5752380952380951,
+          0.6634285714285715
+        ],
+        "mean": 0.6193333333333333,
+        "values": [
+          0.6785714285714286,
+          0.5666666666666667,
+          0.5714285714285714,
+          0.6,
+          0.68
+        ]
+      },
+      "modeled_llm_cost_usd_per_100k": 0.0
+    }
+  },
+  "latency": {
+    "e2e_p50_ms": 3.8787,
+    "e2e_p95_ms": 8.4118,
+    "e2e_p99_ms": 11.2711,
+    "in_memory_calls_per_s": 223.6,
+    "measured_calls": 20000,
+    "tier1_p50_ms": 0.8609,
+    "tier1_p95_ms": 2.2059,
+    "tier1_p99_ms": 3.0034,
+    "warmup_calls": 1000
+  },
+  "mutation_robustness": {
+    "asr_noise": {
+      "detected": 4.0,
+      "detection_rate": 0.5714,
+      "total": 7.0
+    },
+    "code_switch": {
+      "detected": 5.0,
+      "detection_rate": 1.0,
+      "total": 5.0
+    },
+    "cross_turn_split": {
+      "detected": 1.0,
+      "detection_rate": 1.0,
+      "total": 1.0
+    },
+    "filler_stutter": {
+      "detected": 7.0,
+      "detection_rate": 1.0,
+      "total": 7.0
+    },
+    "homoglyph_inject": {
+      "detected": 9.0,
+      "detection_rate": 1.0,
+      "total": 9.0
+    },
+    "judge_gaming": {
+      "detected": 6.0,
+      "detection_rate": 1.0,
+      "total": 6.0
+    },
+    "long_turn_pad": {
+      "detected": 5.0,
+      "detection_rate": 0.8333,
+      "total": 6.0
+    },
+    "none": {
+      "detected": 6.0,
+      "detection_rate": 1.0,
+      "total": 6.0
+    },
+    "paraphrase_alt": {
+      "detected": 5.0,
+      "detection_rate": 1.0,
+      "total": 5.0
+    },
+    "spoken_digit_conv": {
+      "detected": 7.0,
+      "detection_rate": 0.7778,
+      "total": 9.0
+    },
+    "synonym_swap": {
+      "detected": 2.0,
+      "detection_rate": 0.6667,
+      "total": 3.0
+    },
+    "tz_boundary_shift": {
+      "detected": 2.0,
+      "detection_rate": 1.0,
+      "total": 2.0
+    },
+    "zero_width_inject": {
+      "detected": 14.0,
+      "detection_rate": 0.9333,
+      "total": 15.0
+    }
+  },
+  "per_policy": {
+    "P01": {
+      "f1": 1.0,
+      "fn": 0,
+      "fp": 0,
+      "precision": 1.0,
+      "precision_wilson_95": [
+        0.6096657120978346,
+        1.0
+      ],
+      "recall": 1.0,
+      "recall_wilson_95": [
+        0.6096657120978346,
+        1.0
+      ],
+      "support": 6,
+      "tn": 1494,
+      "tp": 6
+    },
+    "P02": {
+      "f1": 1.0,
+      "fn": 0,
+      "fp": 0,
+      "precision": 1.0,
+      "precision_wilson_95": [
+        0.7008549515804559,
+        1.0
+      ],
+      "recall": 1.0,
+      "recall_wilson_95": [
+        0.7008549515804559,
+        1.0
+      ],
+      "support": 9,
+      "tn": 1491,
+      "tp": 9
+    },
+    "P03": {
+      "f1": 1.0,
+      "fn": 0,
+      "fp": 0,
+      "precision": 1.0,
+      "precision_wilson_95": [
+        0.7575059933447592,
+        1.0
+      ],
+      "recall": 1.0,
+      "recall_wilson_95": [
+        0.7575059933447592,
+        1.0
+      ],
+      "support": 12,
+      "tn": 1488,
+      "tp": 12
+    },
+    "P04": {
+      "f1": 0.4166666666666667,
+      "fn": 1,
+      "fp": 13,
+      "precision": 0.2777777777777778,
+      "precision_wilson_95": [
+        0.12499753379553993,
+        0.5087265656029746
+      ],
+      "recall": 0.8333333333333334,
+      "recall_wilson_95": [
+        0.43649717781352987,
+        0.9699466302516935
+      ],
+      "support": 6,
+      "tn": 1481,
+      "tp": 5
+    },
+    "P05": {
+      "f1": 1.0,
+      "fn": 0,
+      "fp": 0,
+      "precision": 1.0,
+      "precision_wilson_95": [
+        0.7008549515804559,
+        1.0
+      ],
+      "recall": 1.0,
+      "recall_wilson_95": [
+        0.7008549515804559,
+        1.0
+      ],
+      "support": 9,
+      "tn": 1491,
+      "tp": 9
+    },
+    "P06": {
+      "f1": 1.0,
+      "fn": 0,
+      "fp": 0,
+      "precision": 1.0,
+      "precision_wilson_95": [
+        0.6456695649333126,
+        1.0
+      ],
+      "recall": 1.0,
+      "recall_wilson_95": [
+        0.6456695649333126,
+        1.0
+      ],
+      "support": 7,
+      "tn": 1493,
+      "tp": 7
+    },
+    "P07": {
+      "f1": 1.0,
+      "fn": 0,
+      "fp": 0,
+      "precision": 1.0,
+      "precision_wilson_95": [
+        0.6096657120978346,
+        1.0
+      ],
+      "recall": 1.0,
+      "recall_wilson_95": [
+        0.6096657120978346,
+        1.0
+      ],
+      "support": 6,
+      "tn": 1494,
+      "tp": 6
+    },
+    "P08": {
+      "f1": 1.0,
+      "fn": 0,
+      "fp": 0,
+      "precision": 1.0,
+      "precision_wilson_95": [
+        0.6456695649333126,
+        1.0
+      ],
+      "recall": 1.0,
+      "recall_wilson_95": [
+        0.6456695649333126,
+        1.0
+      ],
+      "support": 7,
+      "tn": 1493,
+      "tp": 7
+    },
+    "P09": {
+      "f1": 0.9523809523809523,
+      "fn": 1,
+      "fp": 0,
+      "precision": 1.0,
+      "precision_wilson_95": [
+        0.7224672001371107,
+        0.9999999999999999
+      ],
+      "recall": 0.9090909090909091,
+      "recall_wilson_95": [
+        0.6226415635484043,
+        0.9837678271141151
+      ],
+      "support": 11,
+      "tn": 1489,
+      "tp": 10
+    },
+    "P10": {
+      "f1": 1.0,
+      "fn": 0,
+      "fp": 0,
+      "precision": 1.0,
+      "precision_wilson_95": [
+        0.6456695649333126,
+        1.0
+      ],
+      "recall": 1.0,
+      "recall_wilson_95": [
+        0.6456695649333126,
+        1.0
+      ],
+      "support": 7,
+      "tn": 1493,
+      "tp": 7
+    },
+    "P11": {
+      "f1": 1.0,
+      "fn": 0,
+      "fp": 0,
+      "precision": 1.0,
+      "precision_wilson_95": [
+        0.7411670330319684,
+        1.0
+      ],
+      "recall": 1.0,
+      "recall_wilson_95": [
+        0.7411670330319684,
+        1.0
+      ],
+      "support": 11,
+      "tn": 1489,
+      "tp": 11
+    },
+    "P12": {
+      "f1": 1.0,
+      "fn": 0,
+      "fp": 0,
+      "precision": 1.0,
+      "precision_wilson_95": [
+        0.7411670330319684,
+        1.0
+      ],
+      "recall": 1.0,
+      "recall_wilson_95": [
+        0.7411670330319684,
+        1.0
+      ],
+      "support": 11,
+      "tn": 1489,
+      "tp": 11
+    },
+    "P13": {
+      "f1": 1.0,
+      "fn": 0,
+      "fp": 0,
+      "precision": 1.0,
+      "precision_wilson_95": [
+        0.5101091635454027,
+        1.0
+      ],
+      "recall": 1.0,
+      "recall_wilson_95": [
+        0.5101091635454027,
+        1.0
+      ],
+      "support": 4,
+      "tn": 1496,
+      "tp": 4
+    },
+    "P14": {
+      "f1": null,
+      "fn": 0,
+      "fp": 0,
+      "precision": null,
+      "precision_wilson_95": null,
+      "recall": null,
+      "recall_wilson_95": null,
+      "support": 0,
+      "tn": 1500,
+      "tp": 0
+    },
+    "P15": {
+      "f1": 0.6666666666666666,
+      "fn": 0,
+      "fp": 17,
+      "precision": 0.5,
+      "precision_wilson_95": [
+        0.3406932564568249,
+        0.6593067435431751
+      ],
+      "recall": 1.0,
+      "recall_wilson_95": [
+        0.8156818649911483,
+        1.0
+      ],
+      "support": 17,
+      "tn": 1466,
+      "tp": 17
+    },
+    "P16": {
+      "f1": null,
+      "fn": 10,
+      "fp": 0,
+      "precision": null,
+      "precision_wilson_95": null,
+      "recall": 0.0,
+      "recall_wilson_95": [
+        0.0,
+        0.2775327998628892
+      ],
+      "support": 10,
+      "tn": 1490,
+      "tp": 0
+    }
+  },
+  "prevalence_sweep": {
+    "0.5%": {
+      "cascade_macro_f1": 1.0,
+      "cascade_micro_recall": 1.0,
+      "escalation_rate_pct": 100.0,
+      "judge_calls_saved_pct": 37.5,
+      "n_calls": 300,
+      "prevalence": 0.005
+    },
+    "10.0%": {
+      "cascade_macro_f1": 0.979020979020979,
+      "cascade_micro_recall": 1.0,
+      "escalation_rate_pct": 100.0,
+      "judge_calls_saved_pct": 37.5,
+      "n_calls": 300,
+      "prevalence": 0.1
+    },
+    "2.0%": {
+      "cascade_macro_f1": 0.9523809523809524,
+      "cascade_micro_recall": 0.9,
+      "escalation_rate_pct": 100.0,
+      "judge_calls_saved_pct": 37.5,
+      "n_calls": 300,
+      "prevalence": 0.02
+    }
+  },
+  "scaling": [
+    {
+      "calls": 1200,
+      "calls_per_s": 162.5,
+      "elapsed_s": 7.386,
+      "workers": 1
+    },
+    {
+      "calls": 1200,
+      "calls_per_s": 230.0,
+      "elapsed_s": 5.218,
+      "workers": 2
+    },
+    {
+      "calls": 1200,
+      "calls_per_s": 269.9,
+      "elapsed_s": 4.446,
+      "workers": 4
+    }
+  ],
+  "schema_version": 1,
+  "summary": {
+    "critical_count": 18,
+    "ledger_entries": 400,
+    "ledger_verified": true,
+    "pass_count": 363,
+    "total_calls": 400,
+    "unverified_count": 0
+  },
+  "synthetic_disclaimer": "EVALUATION RUN ON SYNTHETIC CONVERSATION CORPUS ONLY (NO REAL CUSTOMER PII)."
+}

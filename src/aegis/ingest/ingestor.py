@@ -19,20 +19,23 @@ from aegis.schema import (
     MAX_RECORD_BYTES,
     MAX_TURN_CHARS,
     MAX_TURNS,
+    CallRecord,
     IngestStats,
     ReasonCode,
     parse_call_record,
 )
 
+_QueuedTuple = tuple[str, str, str, int, CallRecord, bool, tuple[dict[str, Any], ...]]
 
-def _ingest_item(
+
+def _prepare_item(
     item: RawLoadItem,
     queue: SQLiteQueue,
     *,
     num_shards: int,
     counters: dict[str, int],
-    redactor: PIIEngine | None = None,
-) -> None:
+    redactor: PIIEngine | None,
+) -> tuple[_QueuedTuple, int, bool] | None:
     counters["total_seen"] += 1
     if item.error_reason is not None:
         queue.record_ingest_dlq(
@@ -41,7 +44,7 @@ def _ingest_item(
             raw_sha256=item.raw_sha256,
         )
         counters["rejected"] += 1
-        return
+        return None
 
     parsed = parse_call_record(
         item.payload,
@@ -62,7 +65,7 @@ def _ingest_item(
             call_id=raw_cid,
         )
         counters["rejected"] += 1
-        return
+        return None
 
     record = parsed.record
     content_hash = compute_content_hash(record)
@@ -83,24 +86,37 @@ def _ingest_item(
             }
             for ev in redacted_call.events
         )
-    outcome = queue.enqueue(
-        call_key=call_key,
-        call_id=record.call_id,
-        content_hash=content_hash,
-        shard=shard,
-        record=stored_record,
-        reordered=parsed.reordered,
-        pii_events=pii_events_dicts,
+    queued = (
+        call_key,
+        record.call_id,
+        content_hash,
+        shard,
+        stored_record,
+        parsed.reordered,
+        pii_events_dicts,
     )
-    counters["unknown_fields_count"] += len(record.unknown_fields)
-    if parsed.reordered and outcome.inserted:
-        counters["reordered"] += 1
-    if outcome.inserted:
-        counters["accepted"] += 1
-    if outcome.duplicate:
-        counters["duplicates"] += 1
-    if outcome.conflicting_duplicate:
-        counters["conflicting_duplicates"] += 1
+    return queued, len(record.unknown_fields), parsed.reordered
+
+
+def _flush_batch(
+    batch: list[tuple[_QueuedTuple, int, bool]],
+    queue: SQLiteQueue,
+    counters: dict[str, int],
+) -> None:
+    if not batch:
+        return
+    outcomes = queue.enqueue_batch([entry[0] for entry in batch])
+    for (_, unk_cnt, reordered), outcome in zip(batch, outcomes, strict=True):
+        counters["unknown_fields_count"] += unk_cnt
+        if reordered and outcome.inserted:
+            counters["reordered"] += 1
+        if outcome.inserted:
+            counters["accepted"] += 1
+        if outcome.duplicate:
+            counters["duplicates"] += 1
+        if outcome.conflicting_duplicate:
+            counters["conflicting_duplicates"] += 1
+    batch.clear()
 
 
 def ingest_path(
@@ -122,8 +138,16 @@ def ingest_path(
         "reordered": 0,
         "unknown_fields_count": 0,
     }
+    batch: list[tuple[_QueuedTuple, int, bool]] = []
     for item in iter_raw_records(source_path, max_bytes=max_bytes):
-        _ingest_item(item, queue, num_shards=shards, counters=counters, redactor=redactor)
+        prepared = _prepare_item(
+            item, queue, num_shards=shards, counters=counters, redactor=redactor
+        )
+        if prepared is not None:
+            batch.append(prepared)
+            if len(batch) >= 100:
+                _flush_batch(batch, queue, counters)
+    _flush_batch(batch, queue, counters)
     return IngestStats(**counters)
 
 
@@ -145,6 +169,7 @@ def ingest_records(
         "reordered": 0,
         "unknown_fields_count": 0,
     }
+    batch: list[tuple[_QueuedTuple, int, bool]] = []
     for idx, rec in enumerate(records):
         raw_bytes = json.dumps(rec, sort_keys=True, default=str).encode("utf-8", errors="replace")
         item = RawLoadItem(
@@ -152,5 +177,12 @@ def ingest_records(
             raw_sha256=hashlib.sha256(raw_bytes).hexdigest(),
             payload=rec,
         )
-        _ingest_item(item, queue, num_shards=shards, counters=counters, redactor=redactor)
+        prepared = _prepare_item(
+            item, queue, num_shards=shards, counters=counters, redactor=redactor
+        )
+        if prepared is not None:
+            batch.append(prepared)
+            if len(batch) >= 100:
+                _flush_batch(batch, queue, counters)
+    _flush_batch(batch, queue, counters)
     return IngestStats(**counters)

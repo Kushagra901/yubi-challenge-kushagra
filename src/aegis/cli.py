@@ -6,10 +6,12 @@ import argparse
 import json
 from collections.abc import Sequence
 from dataclasses import asdict
+from pathlib import Path
 from typing import Any
 
 from aegis import __version__
 from aegis.calibrate.conformal import calibrate_conformal
+from aegis.eval.bench import run_benchmark, run_demo
 from aegis.gen.generator import generate_dataset, generate_mutation_report, write_dataset_jsonl
 from aegis.ingest.ingestor import ingest_path
 from aegis.ledger.verify import replay_call, verify_ledger
@@ -18,6 +20,7 @@ from aegis.pipeline import AuditConfig, reaudit_database, run_audit_path, run_de
 from aegis.policy.dsl import load_policy_pack, pack_content_hash
 from aegis.policy.lint import lint_policy_yaml
 from aegis.queue.sqlite_queue import SQLiteQueue
+from aegis.report.html_report import render_html_report
 from aegis.score.logreg import Tier2Scorer
 
 SUBCOMMANDS: tuple[str, ...] = (
@@ -60,14 +63,14 @@ def build_parser() -> argparse.ArgumentParser:
             sub.add_argument(
                 "--budget-seconds",
                 type=int,
-                default=150,
+                default=None,
                 help="Time budget in seconds for the end-to-end demo workload.",
             )
             sub.add_argument("--out", default="out", help="Output directory.")
         elif name == "bench":
             sub.add_argument(
                 "--out",
-                default="out",
+                default=None,
                 help="Output directory for metrics and report.",
             )
             sub.add_argument(
@@ -76,6 +79,9 @@ def build_parser() -> argparse.ArgumentParser:
                 default=150,
                 help="Benchmark time budget.",
             )
+        elif name == "report":
+            sub.add_argument("--metrics", default=None, help="Path to metrics.json.")
+            sub.add_argument("--out", default=None, help="Output report.html path.")
         elif name == "audit":
             sub.add_argument("--input", default=None, help="Input JSONL/JSON file or directory.")
             sub.add_argument("--out", default="out", help="Output directory.")
@@ -178,8 +184,50 @@ def main(argv: Sequence[str] | None = None) -> int:
     command: str = args.command
 
     if command == "demo":
-        payload = run_demo_stub(budget_seconds=int(args.budget_seconds))
-        payload["version"] = __version__
+        if args.budget_seconds is None:
+            payload = run_demo_stub(budget_seconds=150)
+            payload["version"] = __version__
+        else:
+            payload = run_demo(budget_seconds=int(args.budget_seconds), out_dir=args.out)
+            payload["version"] = __version__
+            if not bool(args.json):
+                print(payload["scaled_notice"])
+            _emit(payload, bool(args.json))
+            return 0 if payload["status"] == "ok" else 1
+    elif command == "bench" and args.out is not None:
+        metrics = run_benchmark(out_dir=args.out)
+        payload = {
+            "command": "bench",
+            "status": "ok",
+            "version": __version__,
+            "network_enabled": False,
+            "summary": metrics["summary"],
+            "baselines": {
+                k: {
+                    "macro_f1": v["macro_f1"],
+                    "micro_recall": v["micro_recall"],
+                    "judge_calls": v["judge_calls"],
+                    "judge_calls_saved_pct": v["judge_calls_saved_pct"],
+                }
+                for k, v in metrics["baselines"].items()
+            },
+            "dev_vs_holdout": metrics["dev_vs_holdout"],
+            "latency": metrics["latency"],
+            "metrics_path": str(Path(args.out) / "metrics.json"),
+            "report_path": str(Path(args.out) / "report.html"),
+        }
+    elif command == "report" and (args.metrics is not None or args.out is not None):
+        metrics_path = Path(args.metrics) if args.metrics is not None else Path("out/metrics.json")
+        out_html = Path(args.out) if args.out is not None else Path("out/report.html")
+        loaded_metrics: dict[str, Any] = json.loads(metrics_path.read_text(encoding="utf-8"))
+        rendered = render_html_report(loaded_metrics, output_path=out_html)
+        payload = {
+            "command": "report",
+            "status": "ok",
+            "version": __version__,
+            "network_enabled": False,
+            "report_path": str(rendered),
+        }
     elif command == "audit" and (args.input is not None or args.reaudit):
         if args.reaudit:
             db_target = args.db if args.db is not None else f"{args.out}/aegis.db"
@@ -250,8 +298,6 @@ def main(argv: Sequence[str] | None = None) -> int:
             "conservation": asdict(cons),
         }
     elif command == "policy" and args.policy_action == "lint":
-        from pathlib import Path
-
         yaml_text = Path(args.pack).read_text(encoding="utf-8")
         report = lint_policy_yaml(yaml_text)
         pack_hash = pack_content_hash(load_policy_pack(args.pack)) if report.ok else ""

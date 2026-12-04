@@ -24,7 +24,7 @@ Single source of truth for phased build progress.
 | P5 | DONE | `make test-phase P=5` | Tier-2 logreg+PAV, conformal, 3-view judge, router, `tier2_v1.npz` (`31 passed in 12.24s`) |
 | P6 | DONE | `make test-phase P=6` | Verdict lattice, hash-chained ledger, replay, 5k audit (`21 passed in 32.97s`) |
 | P7 | DONE | `make test-all && scripts/edge_matrix.py` | `352 passed in 77.24s`; `45/45` edges; 92.43% core cov; 3 PYTHONHASHSEEDs green |
-| P8 | PENDING | `make bench` | Benchmark + HTML report + drift |
+| P8 | DONE | `make bench && make run` | `make bench` 179.5s; `make run` 103.6s (`110.7s` `--cpus=2`); `355 passed`; `report.html` + `bench_run` |
 | P9 | PENDING | `make wordcount` | SUBMISSION.md <= 800 words |
 | P10 | PENDING | `clean_room.sh` | Fresh clone + clean-room run |
 
@@ -145,3 +145,16 @@ Single source of truth for phased build progress.
   - `pytest --cov` >= 90% on core packages (`automata, monitors, verdict, ledger, queue, calibrate`).
   - Full `make test-all` + `make lint` + 3 distinct `PYTHONHASHSEED` invariance runs inside `--network none --read-only` Docker container.
 - **Result:** DONE (`make test-all`: `352 passed in 77.24s`; `scripts/edge_matrix.py`: `45/45` edge IDs covered; core coverage via `COVERAGE_CORE=sysmon`: `92.43%` over 2577 stmts across `automata, monitors, verdict, ledger, queue, calibrate`; `PYTHONHASHSEED` in `{17, 999, 424242}` each `32 passed`; `idle_speakers` cache in `MonitorRunner.step_turn` + `list_cap_call_records` poison skip recorded in `AI_LOG.md`). Next: **P8 (`aegis-benchmark-report`)**.
+
+## P8: Evaluation Harness, Benchmarks, Time-Boxed Demo & HTML Report
+### Plan
+- **Files:**
+  - `src/aegis/eval/env.py` — offline runtime/hardware/git/pack/library environment capture (`capture_environment`).
+  - `src/aegis/eval/metrics.py` — per-policy confusion + Wilson CIs, E35 `None` handling, 3-system baselines (keyword-only, judge-everything real + modeled LLM cost, AegisTrace cascade), 5-seed bootstrap CIs, prevalence sweep (`0.5%`, `2%`, `10%`), synthetic dev vs disjoint holdout table, `20k`-call latency `p50/p95/p99` after `1k` warmup, multi-worker scaling curve, drift stats (`PSI`, `KS`, `Page-Hinkley`).
+  - `src/aegis/eval/bench.py` — orchestrates full `make bench` evaluation (`out/metrics.json`, `out/report.html`) and time-boxed `run_demo(budget_seconds, out_dir)` (audits seeded corpus, self-checks `I-01/I-02/I-04/I-07/I-10`, scales load test up toward `100k` calls stopping safely within budget with transparent extrapolation).
+  - `src/aegis/report/html_report.py` — self-contained static offline HTML report (light/dark/print CSS, HTML-escaped XSS-safe drilldowns with highlighted evidence spans, critical alert banner, ledger badge, calibration card, drift panel, environment block).
+  - `src/aegis/cli.py` — wire `bench`, `report`, and `demo` commands.
+- **Tests (written first):**
+  - `tests/unit/test_bench_and_report.py` — environment capture schema, 3-system metrics + E35 zero-positive `None`, HTML escaping against `<script>` XSS in transcript drilldowns, fast budget-capped `aegis demo --budget-seconds 2`, `aegis bench`, and `aegis report` CLI verification.
+- **Gate:** `make bench`, `make run`, and `make verify` succeed offline with `--network none --read-only`; `docs/bench_run_2026-12-04.json` saved from real `make bench` output.
+- **Result:** DONE (`make test-phase P=8`: `15 passed in 16.28s`; `make test-all`: `355 passed in 81.77s`; `make bench`: `179.50s` saved to `docs/bench_run_2026-12-04.json` with dev Macro F1 `0.9218` vs holdout `0.8223`, `95.21%` judge-call savings, Tier-1 `0.861/2.206/3.003 ms` across 20k calls; `make run`: `103.62s` (`110.69s` under `--cpus=2`) scaling `100k -> 30k`/`15k`; `make verify`: `ok`; batch queue & WAL findings logged in `AI_LOG.md`). Next: **P9 (`aegis-submission-writer`)**.

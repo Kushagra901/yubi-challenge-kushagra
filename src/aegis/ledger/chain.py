@@ -216,6 +216,44 @@ class SQLiteLedger:
             int(w_row[0]) if w_row is not None else 0,
         )
 
+    def count_caps_batch(
+        self,
+        requests: Sequence[tuple[str, str, str, str, int]],
+    ) -> dict[str, tuple[int, int]]:
+        """Bulk-compute P14 (day_count, week_count) matching count_cap_for_call exactly."""
+        if not requests:
+            return {}
+        cust_hashes = sorted({r[1] for r in requests})
+        placeholders = ",".join("?" for _ in cust_hashes)
+        with closing(self._connect()) as conn:
+            rows = conn.execute(
+                f"""
+                SELECT call_key, customer_ref_hash, local_day, local_week, start_utc_ns
+                FROM cap_events
+                WHERE connected = 1 AND customer_ref_hash IN ({placeholders})
+                """,
+                tuple(cust_hashes),
+            ).fetchall()
+
+        by_day: dict[tuple[str, str], list[tuple[int, str]]] = {}
+        by_week: dict[tuple[str, str], list[tuple[int, str]]] = {}
+        for r in rows:
+            ck = str(r[0])
+            crh = str(r[1])
+            lday = str(r[2])
+            lwk = str(r[3])
+            ts_ns = int(r[4])
+            by_day.setdefault((crh, lday), []).append((ts_ns, ck))
+            by_week.setdefault((crh, lwk), []).append((ts_ns, ck))
+
+        out: dict[str, tuple[int, int]] = {}
+        for ck, crh, lday, lwk, ts_ns in requests:
+            key = (ts_ns, ck)
+            d_cnt = sum(1 for item in by_day.get((crh, lday), ()) if item <= key)
+            w_cnt = sum(1 for item in by_week.get((crh, lwk), ()) if item <= key)
+            out[ck] = (d_cnt, w_cnt)
+        return out
+
     def append_entry(
         self,
         *,

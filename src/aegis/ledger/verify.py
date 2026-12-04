@@ -314,18 +314,22 @@ def evaluate_call_verdict(
     thresholds: dict[str, float],
     calibration_card_id: str,
     ledger: SQLiteLedger,
+    cap_counts: tuple[int, int] | None = None,
 ) -> tuple[dict[str, Any], bool]:
     """Deterministically evaluate a single stored call through Tiers 1, 2, 3, and lattice."""
     connected = is_call_connected(record)
-    start_ns = int(record.start_utc.timestamp() * 1_000_000_000)
-    local_day, local_week = _local_day_week(record.start_utc, record.customer_tz)
-    d_cnt, w_cnt = ledger.count_cap_for_call(
-        call_key=call_key,
-        customer_ref_hash=record.customer_ref_hash,
-        local_day=local_day,
-        local_week=local_week,
-        start_utc_ns=start_ns,
-    )
+    if cap_counts is None:
+        start_ns = int(record.start_utc.timestamp() * 1_000_000_000)
+        local_day, local_week = _local_day_week(record.start_utc, record.customer_tz)
+        d_cnt, w_cnt = ledger.count_cap_for_call(
+            call_key=call_key,
+            customer_ref_hash=record.customer_ref_hash,
+            local_day=local_day,
+            local_week=local_week,
+            start_utc_ns=start_ns,
+        )
+    else:
+        d_cnt, w_cnt = cap_counts
 
     mon_res = runner.evaluate_call(
         record,
