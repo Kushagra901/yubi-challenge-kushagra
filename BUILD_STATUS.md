@@ -20,7 +20,7 @@ Single source of truth for phased build progress.
 | P1 | DONE | `make test-phase P=1` | Schema, canonical hashing, streaming loader, SQLite WAL queue (`25 passed`, 89% total cov) |
 | P2 | DONE | `make test-phase P=2` | Normalizer, spoken numbers, offset map, PII redactor (`91 passed in 1.73s`, 91% cov on `aegis.normalize`) |
 | P3 | DONE | `make test-phase P=3` | Policy YAML + automata + DFA monitors + oracle (`210 passed in 9.65s`, Aho-Corasick 10.78M tok/s) |
-| P4 | PENDING | `make test-phase P=4` | Red-team generator + holdout + leak test |
+| P4 | DONE | `make test-phase P=4` | Red-team generator, disjoint holdout + guard, leak test, gold200 (`21 passed in 2.16s`) |
 | P5 | PENDING | `make test-phase P=5` | Tier-2 scorer + conformal + judge + router |
 | P6 | PENDING | `make test-phase P=6` | Verdict lattice + hash-chained ledger + replay |
 | P7 | PENDING | `make test-phase P=7` | I-01..I-15 + E01..E45 + chaos |
@@ -82,3 +82,17 @@ Single source of truth for phased build progress.
   - `tests/unit/test_policy_edges.py` (E12, E14, E16, E17, E18, E19, E21, E22, E24, E42 YAML line numbers).
   - `tests/golden/test_policy_goldens.py` (for each Tier-1 P-rule: 5+ positive, 5+ negative, 5+ benign look-alike golden calls).
 - **Result:** DONE (`make test-phase P=3` passed: `210 passed in 9.65s`; `ruff check` clean; `mypy --strict src` clean across 37 files; Aho-Corasick micro-benchmark `1,200,000` tokens in `0.1113s` = `10,783,678 tokens/s`; O(N^2) streaming copy bug caught by I-12 and logged in `AI_LOG.md`). Next: **P4 (`aegis-synthetic-redteam`)**.
+
+## P4: Synthetic Red-Team Generator, Holdout Grammar, and Leak Tests
+### Plan
+- **Files:**
+  - `src/aegis/gen/banks_dev/templates.py` — context-free slot templates for compliant skeletons, benign look-alikes, and all 16 policy violation injectors (development bank).
+  - `src/aegis/gen/banks_holdout/templates.py` — independently authored paraphrase templates with call-stack import guard blocking imports outside `aegis.eval` / explicit holdout evaluation.
+  - `src/aegis/gen/mutations.py` — 16 composable adversarial mutation operators (`synonym_swap`, `paraphrase_alt`, `spoken_digit_conv`, `homoglyph_inject`, `zero_width_inject`, `asr_noise`, `filler_stutter`, `code_switch`, `negation_wrap`, `quotation_wrap`, `cross_turn_split`, `prompt_injection`, `judge_gaming`, `long_turn_pad`, `tz_boundary_shift`, `benign_idiom`) logged in `mutation_chain`.
+  - `src/aegis/gen/labels.py` & `src/aegis/gen/generator.py` — `random.Random(seed)` deterministic generator producing `train/calibration/test/holdout` splits with disjoint seeds/call_ids, configurable prevalence (0.5%, 2%, 10%), drift mode, and exact `(policy_id, turn_idx, char_span, severity, mutation_chain)` labels.
+  - `src/aegis/cli.py` — wire `aegis redteam --seed S --n N --prevalence p --out ...` and `--mutation-report`.
+  - `tests/golden/gold200.jsonl` — 200 diverse hand-crafted adversarial & edge calls with labels.
+- **Tests (written first):**
+  - `tests/adversarial/test_leak.py` (6-token n-gram overlap check: detectors vs dev bank, holdout bank vs dev bank, detector source free of call_ids/data paths, holdout import guard).
+  - `tests/unit/test_generator.py` (seed determinism byte-for-byte, label char-span validity, prevalence tolerance, split disjointness, mutation report, gold200 validation, CLI `aegis redteam`).
+- **Result:** DONE (`make test-phase P=4` passed: `21 passed in 2.16s`; `ruff check` clean; `mypy --strict src` clean across 45 files; `gold200.jsonl` 200/200 valid covering P01..P16; 0 leak 6-grams). Next: **P5 (`aegis-scoring-conformal`)**.

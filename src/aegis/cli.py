@@ -9,6 +9,7 @@ from dataclasses import asdict
 from typing import Any
 
 from aegis import __version__
+from aegis.gen.generator import generate_dataset, generate_mutation_report, write_dataset_jsonl
 from aegis.ingest.ingestor import ingest_path
 from aegis.normalize.redact import PIIEngine
 from aegis.pipeline import run_demo_stub
@@ -96,6 +97,22 @@ def build_parser() -> argparse.ArgumentParser:
                 default="policies/pack_v1.yaml",
                 help="Path to YAML policy pack.",
             )
+        elif name == "redteam":
+            sub.add_argument("--seed", type=int, default=42, help="PRNG seed.")
+            sub.add_argument("--n", type=int, default=100, help="Number of synthetic calls.")
+            sub.add_argument(
+                "--prevalence",
+                type=float,
+                default=0.10,
+                help="Violation prevalence in [0, 1].",
+            )
+            sub.add_argument("--out", default=None, help="Output directory for dataset.jsonl.")
+            sub.add_argument(
+                "--mutation-report",
+                action="store_true",
+                default=False,
+                help="Compute per-mutation detection rates.",
+            )
 
     return parser
 
@@ -149,6 +166,39 @@ def main(argv: Sequence[str] | None = None) -> int:
         }
         _emit(payload, bool(args.json))
         return 0 if report.ok else 1
+    elif command == "redteam" and (args.out is not None or args.mutation_report):
+        if args.mutation_report:
+            mut_rep = generate_mutation_report(
+                seed=int(args.seed),
+                n=int(args.n),
+                prevalence=float(args.prevalence),
+            )
+            payload = {
+                "command": "redteam",
+                "status": "ok",
+                "version": __version__,
+                "network_enabled": False,
+                "seed": int(args.seed),
+                "n": int(args.n),
+                "mutation_report": mut_rep,
+            }
+        else:
+            calls = generate_dataset(
+                seed=int(args.seed),
+                n=int(args.n),
+                prevalence=float(args.prevalence),
+                split="redteam",
+            )
+            out_file = write_dataset_jsonl(calls, args.out)
+            payload = {
+                "command": "redteam",
+                "status": "ok",
+                "version": __version__,
+                "network_enabled": False,
+                "seed": int(args.seed),
+                "count": len(calls),
+                "output_path": str(out_file),
+            }
     else:
         payload = {
             "command": command,
