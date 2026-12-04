@@ -6,11 +6,14 @@ import hashlib
 import json
 from collections.abc import Iterable, Mapping
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from aegis.ingest.hashing import compute_content_hash, make_call_key, shard_for_call
 from aegis.ingest.loader import RawLoadItem, iter_raw_records
 from aegis.queue.sqlite_queue import SQLiteQueue
+
+if TYPE_CHECKING:
+    from aegis.normalize.redact import PIIEngine
 from aegis.schema import (
     MAX_CHARS,
     MAX_RECORD_BYTES,
@@ -28,6 +31,7 @@ def _ingest_item(
     *,
     num_shards: int,
     counters: dict[str, int],
+    redactor: PIIEngine | None = None,
 ) -> None:
     counters["total_seen"] += 1
     if item.error_reason is not None:
@@ -64,13 +68,29 @@ def _ingest_item(
     content_hash = compute_content_hash(record)
     call_key = make_call_key(record.call_id, content_hash)
     shard = shard_for_call(record.call_id, num_shards)
+    pii_events_dicts: tuple[dict[str, Any], ...] = ()
+    stored_record = record
+    if redactor is not None:
+        redacted_call = redactor.redact_call(record)
+        stored_record = redacted_call.record
+        pii_events_dicts = tuple(
+            {
+                "fingerprint": ev.fingerprint,
+                "orig_span": [ev.orig_span[0], ev.orig_span[1]],
+                "speaker": ev.speaker,
+                "turn_idx": ev.turn_idx,
+                "type": ev.type,
+            }
+            for ev in redacted_call.events
+        )
     outcome = queue.enqueue(
         call_key=call_key,
         call_id=record.call_id,
         content_hash=content_hash,
         shard=shard,
-        record=record,
+        record=stored_record,
         reordered=parsed.reordered,
+        pii_events=pii_events_dicts,
     )
     counters["unknown_fields_count"] += len(record.unknown_fields)
     if parsed.reordered and outcome.inserted:
@@ -89,6 +109,7 @@ def ingest_path(
     *,
     num_shards: int | None = None,
     max_bytes: int = MAX_RECORD_BYTES,
+    redactor: PIIEngine | None = None,
 ) -> IngestStats:
     """Ingest a JSONL file, JSON file, or directory into queue with idempotency and DLQ."""
     shards = num_shards if num_shards is not None else queue.num_shards
@@ -102,7 +123,7 @@ def ingest_path(
         "unknown_fields_count": 0,
     }
     for item in iter_raw_records(source_path, max_bytes=max_bytes):
-        _ingest_item(item, queue, num_shards=shards, counters=counters)
+        _ingest_item(item, queue, num_shards=shards, counters=counters, redactor=redactor)
     return IngestStats(**counters)
 
 
@@ -111,6 +132,7 @@ def ingest_records(
     queue: SQLiteQueue,
     *,
     num_shards: int | None = None,
+    redactor: PIIEngine | None = None,
 ) -> IngestStats:
     """Ingest an in-memory iterable of record mappings into queue."""
     shards = num_shards if num_shards is not None else queue.num_shards
@@ -130,5 +152,5 @@ def ingest_records(
             raw_sha256=hashlib.sha256(raw_bytes).hexdigest(),
             payload=rec,
         )
-        _ingest_item(item, queue, num_shards=shards, counters=counters)
+        _ingest_item(item, queue, num_shards=shards, counters=counters, redactor=redactor)
     return IngestStats(**counters)

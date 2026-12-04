@@ -110,6 +110,7 @@ CREATE TABLE IF NOT EXISTS calls (
     content_hash TEXT NOT NULL,
     payload_json TEXT NOT NULL,
     unknown_fields_json TEXT NOT NULL,
+    pii_events_json TEXT NOT NULL DEFAULT '[]',
     reordered INTEGER NOT NULL DEFAULT 0,
     FOREIGN KEY(call_key) REFERENCES jobs(call_key) ON DELETE CASCADE
 );
@@ -205,10 +206,12 @@ class SQLiteQueue:
         shard: int,
         record: CallRecord,
         reordered: bool,
+        pii_events: tuple[dict[str, Any], ...] = (),
     ) -> EnqueueOutcome:
         """Idempotently enqueue a validated call record; flag conflicting duplicates."""
         payload_json = record.model_dump_json()
         unknown_json = canonical_json(record.unknown_fields)
+        pii_events_json = json.dumps(list(pii_events), sort_keys=True, separators=(",", ":"))
 
         def _tx(conn: sqlite3.Connection) -> EnqueueOutcome:
             existing = conn.execute(
@@ -250,11 +253,20 @@ class SQLiteQueue:
             conn.execute(
                 """
                 INSERT INTO calls (
-                    call_key, call_id, content_hash, payload_json, unknown_fields_json, reordered
+                    call_key, call_id, content_hash, payload_json,
+                    unknown_fields_json, pii_events_json, reordered
                 )
-                VALUES (?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
                 """,
-                (call_key, call_id, content_hash, payload_json, unknown_json, int(reordered)),
+                (
+                    call_key,
+                    call_id,
+                    content_hash,
+                    payload_json,
+                    unknown_json,
+                    pii_events_json,
+                    int(reordered),
+                ),
             )
             return EnqueueOutcome(
                 inserted=True,

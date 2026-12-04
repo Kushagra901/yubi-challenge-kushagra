@@ -10,6 +10,7 @@ from typing import Any
 
 from aegis import __version__
 from aegis.ingest.ingestor import ingest_path
+from aegis.normalize.redact import PIIEngine
 from aegis.pipeline import run_demo_stub
 from aegis.queue.sqlite_queue import SQLiteQueue
 
@@ -105,7 +106,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         payload["version"] = __version__
     elif command == "ingest" and args.input is not None:
         queue = SQLiteQueue(args.db, num_shards=int(args.shards))
-        stats = ingest_path(args.input, queue, num_shards=int(args.shards))
+        stats = ingest_path(args.input, queue, num_shards=int(args.shards), redactor=PIIEngine())
         cons = queue.conservation()
         payload = {
             "command": "ingest",

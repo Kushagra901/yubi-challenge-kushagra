@@ -18,7 +18,7 @@ Single source of truth for phased build progress.
 |---|---|---|---|
 | P0 | DONE | `make build && make test-smoke` | Scaffold, lockfile (`requirements.lock`), digest-pinned `Dockerfile`, GnuWin32-safe `Makefile`, 12 smoke tests passing |
 | P1 | DONE | `make test-phase P=1` | Schema, canonical hashing, streaming loader, SQLite WAL queue (`25 passed`, 89% total cov) |
-| P2 | PENDING | `make test-phase P=2` | Normalizer + offset map + redactor |
+| P2 | DONE | `make test-phase P=2` | Normalizer, spoken numbers, offset map, PII redactor (`91 passed in 1.73s`, 91% cov on `aegis.normalize`) |
 | P3 | PENDING | `make test-phase P=3` | Policy YAML + DFA compiler + oracle |
 | P4 | PENDING | `make test-phase P=4` | Red-team generator + holdout + leak test |
 | P5 | PENDING | `make test-phase P=5` | Tier-2 scorer + conformal + judge + router |
@@ -49,3 +49,17 @@ Single source of truth for phased build progress.
   - `tests/invariant/test_i02_conservation.py` (I-02: Hypothesis `RuleBasedStateMachine` proving `ingested == audited + dead + pending + leased` at every step).
   - `tests/unit/test_ingest_edges.py` (E01..E07 + poison message E39 + deterministic sharding/canonical hashing).
 - **Result:** DONE (`make test-phase P=1` passed: `25 passed in 17.44s`, 89% total coverage across 674 stmts; `ruff check` clean; `mypy --strict src` clean across 23 files). Next: **P2 (`aegis-normalizer-redactor`)**.
+
+## P2: Normalizer and PII Redactor
+### Plan
+- **Files:**
+  - `src/aegis/normalize/confusables.py` — curated stdlib Cyrillic/Greek/punctuation confusables map to ASCII (`CONFUSABLES`, `WHITESPACE_MAP`).
+  - `src/aegis/normalize/numbers.py` — finite-state spoken-number & Hinglish-digit converter (`convert_spoken_numbers`) with multiplier (`double`/`triple`) and context-guarded ambiguous word handling (`do`, `teen`, `char`, `oh`, `o`).
+  - `src/aegis/normalize/normalizer.py` — `TokenVocab`, `NormText`, `Normalizer.normalize(text)` implementing the 7-stage offset-preserving pipeline (strip ZW/bidi/soft-hyphen -> NFKC + Latin-only combining strip + Indic/Arabic digits -> confusables -> casefold + whitespace collapse -> disfluency/stutter strip -> spoken numbers -> tokenize + intern).
+  - `src/aegis/normalize/redact.py` — `PIIEvent`, `EvidenceSpan`, `RedactionError` (offsets-only), `luhn_valid`, `verhoeff_valid`, `PIIEngine` (CARD, CARD_LAST4, CVV, PIN, OTP, AADHAAR, PAN, PHONE, EMAIL, DOB + cross-turn same-speaker joining within 3 turns + HMAC-SHA256 run-salt fingerprint + detect-then-redact placeholders + `verify_span`).
+- **Tests (written first):**
+  - `tests/invariant/test_i08_span_roundtrip.py` (I-08 Hypothesis property test over nasty Unicode alphabet + `verify_span` round-trip).
+  - `tests/invariant/test_i10_no_pii_leak.py` (I-10 200-canary corpus across obfuscated PAN/card/Aadhaar/OTP/phone/email/DOB, scanning persisted DB/out/logs + PII-free exception check).
+  - `tests/golden/test_spoken_numbers.py` (60+ English & Hinglish spoken-number cases incl. `"double five triple nine"` and negative false-positive guards).
+  - `tests/unit/test_normalize_redact.py` (E08, E09, E10, E12 token preservation, E27 cross-turn/tool-arg/obfuscated PII, E29 1 MB combining-mark linear-time < 1 s, confusables ASCII test).
+- **Result:** DONE (`make test-phase P=2` passed: `91 passed in 1.73s`, 91% coverage on `aegis.normalize`; `ruff check` clean; `mypy --strict src` clean across 27 files; real Devanagari combining-mark bug caught and logged in `AI_LOG.md`). Next: **P3 (`aegis-policy-dfa-engine`)**.
