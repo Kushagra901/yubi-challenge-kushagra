@@ -640,7 +640,11 @@ class MonitorRunner:
         )
 
     def finalize_call(
-        self, state: StreamingCallState, *, connected: bool = True
+        self,
+        state: StreamingCallState,
+        *,
+        connected: bool = True,
+        cap_counts: tuple[int, int] | None = None,
     ) -> MonitorRunResult:
         """Finalize streaming evaluation (end-of-call monitors, metadata, cap, tools)."""
         record = state.record
@@ -698,14 +702,18 @@ class MonitorRunner:
                     )
 
             elif rule.pattern == "count_cap":
-                exceeded, _, _ = self.cap_store.record_and_check(
-                    customer_ref_hash=record.customer_ref_hash,
-                    start_utc=record.start_utc,
-                    customer_tz=record.customer_tz,
-                    day_cap=rule.day_cap,
-                    week_cap=rule.week_cap,
-                    connected=connected,
-                )
+                if cap_counts is not None:
+                    d_cnt, w_cnt = cap_counts
+                    exceeded = connected and (d_cnt > rule.day_cap or w_cnt > rule.week_cap)
+                else:
+                    exceeded, _, _ = self.cap_store.record_and_check(
+                        customer_ref_hash=record.customer_ref_hash,
+                        start_utc=record.start_utc,
+                        customer_tz=record.customer_tz,
+                        day_cap=rule.day_cap,
+                        week_cap=rule.week_cap,
+                        connected=connected,
+                    )
                 if exceeded:
                     ev_turns = (0,) if record.turns else ()
                     ev = self._make_evidence(
@@ -811,9 +819,10 @@ class MonitorRunner:
         *,
         pii_events: tuple[PIIEvent, ...] | None = None,
         connected: bool = True,
+        cap_counts: tuple[int, int] | None = None,
     ) -> MonitorRunResult:
         """Evaluate an entire CallRecord deterministically in batch/streaming parity."""
         state = self.init_call(record, pii_events=pii_events)
         for idx, turn in enumerate(record.turns):
             state = self.step_turn(state, turn, turn_idx=idx)
-        return self.finalize_call(state, connected=connected)
+        return self.finalize_call(state, connected=connected, cap_counts=cap_counts)

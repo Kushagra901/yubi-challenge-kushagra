@@ -22,7 +22,7 @@ Single source of truth for phased build progress.
 | P3 | DONE | `make test-phase P=3` | Policy YAML + automata + DFA monitors + oracle (`210 passed in 9.65s`, Aho-Corasick 10.78M tok/s) |
 | P4 | DONE | `make test-phase P=4` | Red-team generator, disjoint holdout + guard, leak test, gold200 (`21 passed in 2.16s`) |
 | P5 | DONE | `make test-phase P=5` | Tier-2 logreg+PAV, conformal, 3-view judge, router, `tier2_v1.npz` (`31 passed in 12.24s`) |
-| P6 | PENDING | `make test-phase P=6` | Verdict lattice + hash-chained ledger + replay |
+| P6 | DONE | `make test-phase P=6` | Verdict lattice, hash-chained ledger, replay, 5k audit (`21 passed in 32.97s`) |
 | P7 | PENDING | `make test-phase P=7` | I-01..I-15 + E01..E45 + chaos |
 | P8 | PENDING | `make bench` | Benchmark + HTML report + drift |
 | P9 | PENDING | `make wordcount` | SUBMISSION.md <= 800 words |
@@ -115,3 +115,19 @@ Single source of truth for phased build progress.
   - `tests/invariant/test_i15_sampling.py` (I-15: chi-square uniformity across 100k call_ids + strata + seed replay equality).
   - `tests/unit/test_scoring_conformal_edges.py` (E28, E31-E36, PAV Hypothesis monotonicity, kappa/ECE hand-computed exact values, Tier-2 train/load `.npz`).
 - **Result:** DONE (`make test-phase P=5` passed: `31 passed in 12.24s`; `ruff check` clean; `mypy --strict src` clean across 55 files; `data/models/tier2_v1.npz` trained inside container via `make train`). Next: **P6 (`aegis-verdict-ledger`)**.
+
+## P6: Verdict Lattice, Hash-Chained Ledger, and Multi-Worker Pipeline
+### Plan
+- **Files:**
+  - `src/aegis/verdict/lattice.py` — `Severity` enum, `VerdictState` + associative/commutative/idempotent `join`, `PolicyViolationRecord`, `VerdictRecord`, `aggregate_verdict` with fail-closed required-tier checks and `deterministic_fields_hash`.
+  - `src/aegis/ledger/chain.py` — `SQLiteLedger` (WAL, `PRAGMA synchronous=FULL`, `BEFORE UPDATE`/`BEFORE DELETE` abort triggers, per-partition SHA-256 hash chain `sha256(prev_hash || canonical_json(body))`, `UNIQUE(call_key, pack_hash)` for verdicts, HMAC-signed human overrides, `anchors.json` export, `ledger.jsonl` export, transactional `cap_events` for P14).
+  - `src/aegis/ledger/verify.py` — `verify_ledger` checking SQLite `integrity_check`, seq gaps, hash chains, and `anchors.json` tail truncation (both `.db` and `.jsonl`), plus `replay_call` reproducing `deterministic_fields_hash` from stored redacted record + pinned pack.
+  - `src/aegis/pipeline.py` — full end-to-end single/multi-worker (`spawn`) audit pipeline (`normalize+redact -> Tier 1 -> Tier 2 -> router -> Tier 3 -> aggregate -> ledger append -> alerts.jsonl -> queue complete(fence)`), batch-pinned pack hash (E41).
+  - `src/aegis/cli.py` — wire `audit`, `verify`, `replay` commands.
+- **Tests (written first):**
+  - `tests/invariant/test_i04_determinism.py` (I-04: run twice, 1 vs 4 spawned workers, byte-identical verdicts and `deterministic_fields_hash`).
+  - `tests/invariant/test_i07_ledger_tamper.py` (I-07: flip random bytes 500x, delete row, swap two rows, truncate tail vs `anchors.json`; all detected).
+  - `tests/invariant/test_i11_order_independence.py` (I-11: shuffled call order, batch sizes 1/7/1000, worker counts produce identical per-call verdicts).
+  - `tests/invariant/test_i13_versioning.py` (I-13: re-audit under pack v2 appends new records, v1 rows byte-identical).
+  - `tests/unit/test_verdict_ledger_edges.py` (lattice algebraic properties via Hypothesis, signed override + tamper rejection, E37 crash between BEGIN/COMMIT, E38 corrupted/truncated ledger, E41 hot-swapping pack mid-batch, E2E 5k-call `aegis audit` + `aegis verify` + `aegis replay`).
+- **Result:** DONE (`make test-phase P=6` passed: `21 passed in 32.97s`, and P4–P6+smoke regression `49 passed in 43.33s`; `ruff check` clean; `mypy --strict src` clean across 58 files). Next: **P7 (`aegis-invariant-testing`)**.

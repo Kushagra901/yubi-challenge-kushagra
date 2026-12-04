@@ -12,8 +12,9 @@ from aegis import __version__
 from aegis.calibrate.conformal import calibrate_conformal
 from aegis.gen.generator import generate_dataset, generate_mutation_report, write_dataset_jsonl
 from aegis.ingest.ingestor import ingest_path
+from aegis.ledger.verify import replay_call, verify_ledger
 from aegis.normalize.redact import PIIEngine
-from aegis.pipeline import run_demo_stub
+from aegis.pipeline import AuditConfig, reaudit_database, run_audit_path, run_demo_stub
 from aegis.policy.dsl import load_policy_pack, pack_content_hash
 from aegis.policy.lint import lint_policy_yaml
 from aegis.queue.sqlite_queue import SQLiteQueue
@@ -75,8 +76,39 @@ def build_parser() -> argparse.ArgumentParser:
                 default=150,
                 help="Benchmark time budget.",
             )
+        elif name == "audit":
+            sub.add_argument("--input", default=None, help="Input JSONL/JSON file or directory.")
+            sub.add_argument("--out", default="out", help="Output directory.")
+            sub.add_argument("--pack", default="policies/pack_v1.yaml", help="Policy pack path.")
+            sub.add_argument(
+                "--model", default="data/models/tier2_v1.npz", help="Tier-2 weights path."
+            )
+            sub.add_argument("--workers", type=int, default=1, help="Number of spawned workers.")
+            sub.add_argument("--batch-size", type=int, default=100, help="Lease batch size.")
+            sub.add_argument("--seed", type=int, default=42, help="Deterministic seed.")
+            sub.add_argument("--db", default=None, help="Existing SQLite DB for --reaudit.")
+            sub.add_argument(
+                "--reaudit",
+                action="store_true",
+                default=False,
+                help="Re-audit calls in --db under --pack without mutating prior verdicts.",
+            )
         elif name == "verify":
-            sub.add_argument("--ledger", default="out/ledger.jsonl", help="Path to ledger file.")
+            sub.add_argument(
+                "--ledger", default=None, help="Path to ledger (.jsonl or .db) to verify."
+            )
+            sub.add_argument(
+                "--anchors", default=None, help="Optional anchors.json for truncation checks."
+            )
+        elif name == "replay":
+            sub.add_argument("call_id", nargs="?", default=None, help="Call ID to replay.")
+            sub.add_argument("--db", default="out/aegis.db", help="SQLite ledger/queue DB path.")
+            sub.add_argument("--pack", default=None, help="Target policy pack content hash.")
+            sub.add_argument("--policies", default="policies", help="Policy packs directory.")
+            sub.add_argument(
+                "--model", default="data/models/tier2_v1.npz", help="Tier-2 weights path."
+            )
+            sub.add_argument("--seed", type=int, default=42, help="Sampling seed.")
         elif name == "ingest":
             sub.add_argument("--input", default=None, help="JSONL, JSON file, or directory.")
             sub.add_argument("--db", default="out/aegis.db", help="SQLite queue database path.")
@@ -148,6 +180,63 @@ def main(argv: Sequence[str] | None = None) -> int:
     if command == "demo":
         payload = run_demo_stub(budget_seconds=int(args.budget_seconds))
         payload["version"] = __version__
+    elif command == "audit" and (args.input is not None or args.reaudit):
+        if args.reaudit:
+            db_target = args.db if args.db is not None else f"{args.out}/aegis.db"
+            summary = reaudit_database(
+                db_path=db_target,
+                pack_path=args.pack,
+                out_dir=args.out,
+                seed=int(args.seed),
+                model_path=args.model,
+            )
+        else:
+            summary = run_audit_path(
+                args.input,
+                out_dir=args.out,
+                config=AuditConfig(
+                    num_workers=int(args.workers),
+                    batch_size=int(args.batch_size),
+                    seed=int(args.seed),
+                    pack_path=args.pack,
+                    model_path=args.model,
+                ),
+            )
+        payload = {
+            "command": "audit",
+            "version": __version__,
+            "network_enabled": False,
+            **asdict(summary),
+        }
+    elif command == "verify" and args.ledger is not None:
+        vres = verify_ledger(args.ledger, anchors_path=args.anchors)
+        payload = {
+            "command": "verify",
+            "status": "ok" if vres.ok else "tampered",
+            "version": __version__,
+            "network_enabled": False,
+            **asdict(vres),
+        }
+        _emit(payload, bool(args.json))
+        return 0 if vres.ok else 1
+    elif command == "replay" and args.call_id is not None and args.pack is not None:
+        rep = replay_call(
+            db_path=args.db,
+            call_id=args.call_id,
+            pack_hash=args.pack,
+            policies_dir=args.policies,
+            model_path=args.model,
+            seed=int(args.seed),
+        )
+        payload = {
+            "command": "replay",
+            "status": "ok" if rep["match"] else "mismatch",
+            "version": __version__,
+            "network_enabled": False,
+            **rep,
+        }
+        _emit(payload, bool(args.json))
+        return 0 if rep["match"] else 1
     elif command == "ingest" and args.input is not None:
         queue = SQLiteQueue(args.db, num_shards=int(args.shards))
         stats = ingest_path(args.input, queue, num_shards=int(args.shards), redactor=PIIEngine())

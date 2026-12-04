@@ -6,7 +6,7 @@ import hashlib
 import json
 import sqlite3
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from contextlib import closing
 from dataclasses import dataclass
 from enum import StrEnum
@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any
 
 from aegis.ingest.hashing import canonical_json
+from aegis.normalize.redact import PIIEvent
 from aegis.schema import CallRecord, DeadLetterRecord, ReasonCode
 
 
@@ -418,6 +419,31 @@ class SQLiteQueue:
         ok: bool = self._run_write(_tx)
         return ok
 
+    def complete_batch(self, items: Sequence[tuple[str, int, str]]) -> int:
+        """Mark a batch of leased jobs DONE cleanly under fencing tokens in one commit."""
+        if not items:
+            return 0
+
+        def _tx(conn: sqlite3.Connection) -> int:
+            completed = 0
+            for call_key, fence, verdict_id in items:
+                cur = conn.execute(
+                    """
+                    UPDATE jobs
+                    SET status = 'DONE',
+                        verdict_id = ?,
+                        lease_owner = NULL,
+                        lease_expiry_ns = NULL
+                    WHERE call_key = ? AND fence = ? AND status = 'LEASED'
+                    """,
+                    (verdict_id, call_key, fence),
+                )
+                completed += int(cur.rowcount == 1)
+            return completed
+
+        count: int = self._run_write(_tx)
+        return count
+
     def fail(self, *, call_key: str, fence: int, reason: str) -> JobStatus | None:
         """Increment attempts on fenced failure; transition to DEAD (POISON) at max_attempts."""
         safe_reason = _sanitize_reason(reason)
@@ -588,3 +614,65 @@ class SQLiteQueue:
             return None
         loaded: dict[str, Any] = json.loads(str(row[0]))
         return loaded
+
+    def get_call_with_meta(
+        self, call_key: str
+    ) -> tuple[CallRecord, tuple[PIIEvent, ...], bool] | None:
+        """Fetch stored CallRecord, redacted PIIEvent metadata, and conflict flag."""
+        with closing(self._connect()) as conn:
+            row = conn.execute(
+                """
+                SELECT c.payload_json, c.pii_events_json, j.conflicting_duplicate
+                FROM calls AS c
+                JOIN jobs AS j ON j.call_key = c.call_key
+                WHERE c.call_key = ?
+                """,
+                (call_key,),
+            ).fetchone()
+        if row is None:
+            return None
+        record = CallRecord.model_validate_json(str(row[0]))
+        raw_events: list[dict[str, Any]] = json.loads(str(row[1]))
+        events = tuple(
+            PIIEvent(
+                type=str(ev["type"]),
+                turn_idx=int(ev["turn_idx"]),
+                speaker=str(ev["speaker"]),
+                orig_span=(int(ev["orig_span"][0]), int(ev["orig_span"][1])),
+                fingerprint=str(ev["fingerprint"]),
+            )
+            for ev in raw_events
+        )
+        return record, events, bool(row[2])
+
+    def list_job_call_keys(
+        self,
+        *,
+        shard: int | None = None,
+        statuses: tuple[JobStatus, ...] | None = None,
+    ) -> list[str]:
+        """List queued call_keys deterministically ordered by call_key."""
+        clauses: list[str] = []
+        params: list[Any] = []
+        if shard is not None:
+            clauses.append("shard = ?")
+            params.append(shard)
+        if statuses:
+            placeholders = ",".join("?" for _ in statuses)
+            clauses.append(f"status IN ({placeholders})")
+            params.extend(s.value for s in statuses)
+        where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+        with closing(self._connect()) as conn:
+            rows = conn.execute(
+                f"SELECT call_key FROM jobs {where} ORDER BY call_key ASC",
+                tuple(params),
+            ).fetchall()
+        return [str(r[0]) for r in rows]
+
+    def list_cap_call_records(self) -> list[tuple[str, CallRecord]]:
+        """Fetch all stored (call_key, CallRecord) pairs for batch P14 cap registration."""
+        with closing(self._connect()) as conn:
+            rows = conn.execute(
+                "SELECT call_key, payload_json FROM calls ORDER BY call_key ASC"
+            ).fetchall()
+        return [(str(r[0]), CallRecord.model_validate_json(str(r[1]))) for r in rows]
