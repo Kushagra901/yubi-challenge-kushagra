@@ -26,7 +26,7 @@ Single source of truth for phased build progress.
 | P7 | DONE | `make test-all && scripts/edge_matrix.py` | `352 passed in 77.24s`; `45/45` edges; 92.43% core cov; 3 PYTHONHASHSEEDs green |
 | P8 | DONE | `make bench && make run` | `make bench` 179.5s; `make run` 103.6s (`110.7s` `--cpus=2`); `355 passed`; `report.html` + `bench_run` |
 | P9 | DONE | `make wordcount` | README.md + SUBMISSION.md (`742 / 800` words verified in Docker) |
-| P10 | IN_PROGRESS | `scripts/clean_room.sh` | Fresh clone + --no-cache build + 2-CPU run < 180s + test-heavy |
+| P10 | DONE | `scripts/clean_room.sh` | Clean clone passed all 7 gates (`--no-cache` 93s, 2-CPU run 111s, 355 tests 87.2s) |
 
 ## P0: Scaffold and Reproducibility
 ### Plan
@@ -170,3 +170,4 @@ Single source of truth for phased build progress.
 - Complete `scripts/clean_room.sh` (fresh git clone of committed HEAD, timed `docker build --no-cache`, offline `--network none --read-only --cpus=2` timed `< 180s` run, offline `verify`, full `pytest`, reproducibility `pip freeze` + `requirements.lock` digest check, `wordcount`, `edge_matrix.py`, file size & secret checks).
 - Add `test-heavy` and `edge-matrix` targets to `Makefile` + edge-matrix step to `.github/workflows/ci.yml`.
 - Execute `make test-heavy` (`AEGIS_HEAVY=1`: **31 passed, 324 deselected in 76.05s**, 78.68s wall) and run `scripts/clean_room.sh` via Git Bash cleanly, recording exact measured runtimes and freeze form items.
+- **Result:** DONE (`scripts/clean_room.sh` on fresh clone passed all 7 gates: `CLEAN_BUILD_S=93`, `CLEAN_2CPU_RUN_S=111s` `< 180s` scaling `100k -> 15k`, `verify` `ok` over 10,000 entries, `SUBMISSION.md: 742 words`, `edge_matrix` `45/45`, `ruff` clean, `mypy --strict` clean across 62 files, `355 passed in 87.23s`, identical `pip freeze` reproducibility against `requirements.lock` SHA-256 `edb7ff075792bc7a839d93b2acb5a3ffed6b32fe43e3d29a8b148aee3718e92b`; `SUBMISSION_FORM.txt` prepared for human completion & freeze push).
