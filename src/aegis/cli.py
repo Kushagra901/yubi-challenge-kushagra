@@ -12,6 +12,8 @@ from aegis import __version__
 from aegis.ingest.ingestor import ingest_path
 from aegis.normalize.redact import PIIEngine
 from aegis.pipeline import run_demo_stub
+from aegis.policy.dsl import load_policy_pack, pack_content_hash
+from aegis.policy.lint import lint_policy_yaml
 from aegis.queue.sqlite_queue import SQLiteQueue
 
 SUBCOMMANDS: tuple[str, ...] = (
@@ -81,6 +83,19 @@ def build_parser() -> argparse.ArgumentParser:
                 default=4,
                 help="Number of deterministic shards.",
             )
+        elif name == "policy":
+            sub.add_argument(
+                "policy_action",
+                nargs="?",
+                choices=("lint", "backtest"),
+                default=None,
+                help="Policy sub-action.",
+            )
+            sub.add_argument(
+                "--pack",
+                default="policies/pack_v1.yaml",
+                help="Path to YAML policy pack.",
+            )
 
     return parser
 
@@ -116,6 +131,24 @@ def main(argv: Sequence[str] | None = None) -> int:
             **asdict(stats),
             "conservation": asdict(cons),
         }
+    elif command == "policy" and args.policy_action == "lint":
+        from pathlib import Path
+
+        yaml_text = Path(args.pack).read_text(encoding="utf-8")
+        report = lint_policy_yaml(yaml_text)
+        pack_hash = pack_content_hash(load_policy_pack(args.pack)) if report.ok else ""
+        payload = {
+            "command": "policy",
+            "action": "lint",
+            "status": "ok" if report.ok else "error",
+            "version": __version__,
+            "network_enabled": False,
+            "pack_hash": pack_hash,
+            "errors": [asdict(e) for e in report.errors],
+            "warnings": [asdict(w) for w in report.warnings],
+        }
+        _emit(payload, bool(args.json))
+        return 0 if report.ok else 1
     else:
         payload = {
             "command": command,

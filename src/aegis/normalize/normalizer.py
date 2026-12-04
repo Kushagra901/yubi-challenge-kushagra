@@ -9,14 +9,26 @@ from dataclasses import dataclass
 from typing import Final
 
 from aegis.normalize.confusables import CONFUSABLES, DIGIT_FOLD, ZERO_WIDTH_AND_BIDI
-from aegis.normalize.numbers import PreToken, SpokenToken, convert_spoken_numbers
+from aegis.normalize.numbers import (
+    ALL_SINGLE_DIGITS,
+    MULTIPLIERS,
+    TEENS,
+    TENS,
+    PreToken,
+    SpokenToken,
+    convert_spoken_numbers,
+)
 
 _FILLERS: Final[frozenset[str]] = frozenset(
     {"um", "uh", "erm", "hmm", "hm", "uhh", "umm", "ah", "ahh", "er"}
 )
+_SPOKEN_TRIGGERS: Final[frozenset[str]] = frozenset(
+    set(ALL_SINGLE_DIGITS) | set(TEENS) | set(TENS) | set(MULTIPLIERS)
+)
 
 _STUTTER_SINGLE_RE: Final[re.Pattern[str]] = re.compile(r"^([a-z])-\1([a-z]{2,})$")
 _STUTTER_MULTI_RE: Final[re.Pattern[str]] = re.compile(r"^([a-z]{1,2})(?:-\1)+-(\1[a-z]+)$")
+_ASCII_SUBTOK_RE: Final[re.Pattern[str]] = re.compile(r"[a-z0-9_]+|[^a-z0-9_\s]")
 
 
 def _is_word_char(ch: str) -> bool:
@@ -192,7 +204,113 @@ class Normalizer:
     def __init__(self, vocab: TokenVocab | None = None) -> None:
         self.vocab = vocab if vocab is not None else TokenVocab()
 
-    def normalize(self, text: str) -> NormText:
+    def _normalize_ascii_fast(
+        self, text: str, *, include_omap: bool = True, read_only_vocab: bool = False
+    ) -> NormText:
+        """O(N) C-accelerated fast path for pure ASCII text without hyphens."""
+        lowered = text.lower()
+        fillers = _FILLERS
+        triggers = _SPOKEN_TRIGGERS
+        tok_lookup = self.vocab.get if read_only_vocab else self.vocab.intern
+
+        if not include_omap:
+            raw_tokens: list[str] = []
+            raw_spans: list[tuple[int, int]] = []
+            raw_is_word: list[bool] = []
+            has_spoken = False
+            for match in _ASCII_SUBTOK_RE.finditer(lowered):
+                tok = match.group(0)
+                c0 = tok[0]
+                is_word = c0.isalnum() or c0 == "_"
+                if is_word:
+                    if tok in fillers:
+                        continue
+                    if tok in triggers:
+                        has_spoken = True
+                raw_tokens.append(tok)
+                raw_spans.append(match.span())
+                raw_is_word.append(is_word)
+
+            if not has_spoken:
+                tids = tuple(tok_lookup(t) for t in raw_tokens)
+                return NormText(
+                    original=text,
+                    text="",
+                    tokens=tuple(raw_tokens),
+                    tok_ids=tids,
+                    tok_tags=(),
+                    spans=tuple(raw_spans),
+                    omap=(),
+                )
+            pretokens = [
+                PreToken(t, s, e, w)
+                for t, (s, e), w in zip(raw_tokens, raw_spans, raw_is_word, strict=True)
+            ]
+            spoken = convert_spoken_numbers(pretokens)
+            tokens = tuple(t.text for t in spoken)
+            return NormText(
+                original=text,
+                text=" ".join(tokens),
+                tokens=tokens,
+                tok_ids=tuple(tok_lookup(t) for t in tokens),
+                tok_tags=tuple(t.tag for t in spoken),
+                spans=tuple((t.orig_start, t.orig_end) for t in spoken),
+                omap=(),
+            )
+
+        pretokens_full: list[PreToken] = []
+        has_spoken = False
+        for match in _ASCII_SUBTOK_RE.finditer(lowered):
+            tok = match.group(0)
+            s_off, e_off = match.span()
+            c0 = tok[0]
+            is_word = c0.isalnum() or c0 == "_"
+            if is_word:
+                if tok in fillers:
+                    continue
+                if tok in triggers:
+                    has_spoken = True
+            pretokens_full.append(PreToken(tok, s_off, e_off, is_word))
+
+        if has_spoken:
+            spoken_full = convert_spoken_numbers(pretokens_full)
+        else:
+            spoken_full = [
+                SpokenToken(
+                    t.text,
+                    t.orig_start,
+                    t.orig_end,
+                    "NUM"
+                    if (t.is_word and t.text.isdigit())
+                    else ("WORD" if t.is_word else "PUNCT"),
+                )
+                for t in pretokens_full
+            ]
+        return _build_norm_output(text, spoken_full, self.vocab)
+
+    def normalize_tokens_fast(self, text: str) -> tuple[list[str], list[int]] | None:
+        """Ultra-fast C-regex token+id extraction for plain ASCII turns without fillers/numbers.
+
+        Returns None when full normalization (Unicode, hyphens, fillers, spoken numbers) is needed.
+        """
+        if not text:
+            return [], []
+        if not text.isascii() or "-" in text:
+            return None
+        words = _ASCII_SUBTOK_RE.findall(text.lower())
+        fillers = _FILLERS
+        triggers = _SPOKEN_TRIGGERS
+        tok_map = self.vocab._tok_to_id
+        tids: list[int] = []
+        for w in words:
+            if w in fillers or w in triggers:
+                return None
+            tids.append(tok_map.get(w, 0))
+        return words, tids
+
+    def normalize(
+        self, text: str, *, include_omap: bool = True, read_only_vocab: bool = False
+    ) -> NormText:
         """Run stages 1..7 on original text and return NormText with exact offsets."""
         if not text:
             return NormText(
@@ -203,6 +321,10 @@ class Normalizer:
                 tok_tags=(),
                 spans=(),
                 omap=(),
+            )
+        if text.isascii() and "-" not in text:
+            return self._normalize_ascii_fast(
+                text, include_omap=include_omap, read_only_vocab=read_only_vocab
             )
 
         chars: list[str] = []

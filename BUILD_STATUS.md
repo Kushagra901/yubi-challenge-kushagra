@@ -19,7 +19,7 @@ Single source of truth for phased build progress.
 | P0 | DONE | `make build && make test-smoke` | Scaffold, lockfile (`requirements.lock`), digest-pinned `Dockerfile`, GnuWin32-safe `Makefile`, 12 smoke tests passing |
 | P1 | DONE | `make test-phase P=1` | Schema, canonical hashing, streaming loader, SQLite WAL queue (`25 passed`, 89% total cov) |
 | P2 | DONE | `make test-phase P=2` | Normalizer, spoken numbers, offset map, PII redactor (`91 passed in 1.73s`, 91% cov on `aegis.normalize`) |
-| P3 | PENDING | `make test-phase P=3` | Policy YAML + DFA compiler + oracle |
+| P3 | DONE | `make test-phase P=3` | Policy YAML + automata + DFA monitors + oracle (`210 passed in 9.65s`, Aho-Corasick 10.78M tok/s) |
 | P4 | PENDING | `make test-phase P=4` | Red-team generator + holdout + leak test |
 | P5 | PENDING | `make test-phase P=5` | Tier-2 scorer + conformal + judge + router |
 | P6 | PENDING | `make test-phase P=6` | Verdict lattice + hash-chained ledger + replay |
@@ -63,3 +63,22 @@ Single source of truth for phased build progress.
   - `tests/golden/test_spoken_numbers.py` (60+ English & Hinglish spoken-number cases incl. `"double five triple nine"` and negative false-positive guards).
   - `tests/unit/test_normalize_redact.py` (E08, E09, E10, E12 token preservation, E27 cross-turn/tool-arg/obfuscated PII, E29 1 MB combining-mark linear-time < 1 s, confusables ASCII test).
 - **Result:** DONE (`make test-phase P=2` passed: `91 passed in 1.73s`, 91% coverage on `aegis.normalize`; `ruff check` clean; `mypy --strict src` clean across 27 files; real Devanagari combining-mark bug caught and logged in `AI_LOG.md`). Next: **P3 (`aegis-policy-dfa-engine`)**.
+
+## P3: Policy DSL, Automata Library, and DFA Temporal Monitors
+### Plan
+- **Files:**
+  - `src/aegis/automata/regex_parser.py` — safe recursive-descent regex AST parser rejecting backrefs, lookarounds, lazy modifiers, and `{m,n}` > 50 with `PolicyError(col=...)`.
+  - `src/aegis/automata/nfa.py` — Thompson NFA construction with interval matchers and reference `simulate(nfa, s)` oracle.
+  - `src/aegis/automata/dfa.py` — subset construction over disjoint codepoint equivalence classes, explicit dead sink, `fullmatch`, and O(N) `search`.
+  - `src/aegis/automata/minimize.py` — Hopcroft partition refinement (`minimize_dfa`).
+  - `src/aegis/automata/aho.py` — token-ID Aho-Corasick multi-pattern matcher with BFS failure links and output merging.
+  - `src/aegis/policy/dsl.py` & `src/aegis/policy/lint.py` — YAML pack loader (`LineLoader` preserving YAML line numbers), schema/atom/contradiction linter, canonical pack hash, and `policies/pack_v1.yaml` (P01..P16 + tool anomalies).
+  - `src/aegis/monitors/dfa_monitors.py`, `runner.py`, `oracle.py` — compiled temporal DFA monitors (`precedence`, `bounded_existence`, `response_within`, `response_then_absence`, `absence_after`, `forbid_atom`, `eventually_at_end`, `count_cap`, `local_time_outside`), batch/streaming runner with negation/quote scope guards, and brute-force oracle.
+- **Tests (written first):**
+  - `tests/unit/test_automata.py` (parser rejections, Thompson NFA == DFA == minimized DFA on 100k strings, state count reduction, Aho-Corasick token throughput).
+  - `tests/invariant/test_i09_differential.py` (I-09: 100k random traces comparing monitors batch/stream/split vs brute-force oracle; 1M under `AEGIS_HEAVY=1`).
+  - `tests/invariant/test_i05_monotone.py` (I-05: Hypothesis property test verifying appending turns never lowers VIOLATION to OK).
+  - `tests/invariant/test_i12_bounded.py` (I-12: `(a+)+$`, 5 MB `'a'` payload, 200k turns finish < 2 s with bounded memory).
+  - `tests/unit/test_policy_edges.py` (E12, E14, E16, E17, E18, E19, E21, E22, E24, E42 YAML line numbers).
+  - `tests/golden/test_policy_goldens.py` (for each Tier-1 P-rule: 5+ positive, 5+ negative, 5+ benign look-alike golden calls).
+- **Result:** DONE (`make test-phase P=3` passed: `210 passed in 9.65s`; `ruff check` clean; `mypy --strict src` clean across 37 files; Aho-Corasick micro-benchmark `1,200,000` tokens in `0.1113s` = `10,783,678 tokens/s`; O(N^2) streaming copy bug caught by I-12 and logged in `AI_LOG.md`). Next: **P4 (`aegis-synthetic-redteam`)**.
