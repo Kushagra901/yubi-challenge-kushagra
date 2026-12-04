@@ -10,7 +10,7 @@ PREP_OUT = mkdir -p out
 CLEAN_CMD = rm -rf out data/generated .pytest_cache .mypy_cache .ruff_cache
 endif
 
-.PHONY: build prep-out run test test-smoke test-phase test-all lint lint-ruff lint-mypy bench verify wordcount lock train clean
+.PHONY: build prep-out run test test-smoke test-phase test-all test-heavy edge-matrix lint lint-ruff lint-mypy bench verify wordcount lock train clean
 
 build:
 	docker build -t $(IMAGE) .
@@ -32,6 +32,12 @@ test-phase: build
 
 test-all: build
 	docker run --rm --network none --read-only --tmpfs /tmp --entrypoint pytest $(IMAGE) -o cache_dir=/tmp/pytest_cache -q
+
+test-heavy: build
+	docker run --rm --network none --read-only --tmpfs /tmp -e AEGIS_HEAVY=1 --entrypoint pytest $(IMAGE) -o cache_dir=/tmp/pytest_cache -m "invariant or chaos" -q
+
+edge-matrix: build
+	docker run --rm --network none --read-only --tmpfs /tmp --entrypoint python $(IMAGE) scripts/edge_matrix.py
 
 lint-ruff: build
 	docker run --rm --network none --read-only --tmpfs /tmp --entrypoint ruff $(IMAGE) check --no-cache src tests scripts

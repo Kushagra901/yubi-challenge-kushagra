@@ -26,7 +26,7 @@ Single source of truth for phased build progress.
 | P7 | DONE | `make test-all && scripts/edge_matrix.py` | `352 passed in 77.24s`; `45/45` edges; 92.43% core cov; 3 PYTHONHASHSEEDs green |
 | P8 | DONE | `make bench && make run` | `make bench` 179.5s; `make run` 103.6s (`110.7s` `--cpus=2`); `355 passed`; `report.html` + `bench_run` |
 | P9 | DONE | `make wordcount` | README.md + SUBMISSION.md (`742 / 800` words verified in Docker) |
-| P10 | PENDING | `clean_room.sh` | Fresh clone + clean-room run |
+| P10 | IN_PROGRESS | `scripts/clean_room.sh` | Fresh clone + --no-cache build + 2-CPU run < 180s + test-heavy |
 
 ## P0: Scaffold and Reproducibility
 ### Plan
@@ -163,4 +163,10 @@ Single source of truth for phased build progress.
 ### Plan
 - Populate `README.md` with single-command startup (`make run`), ASCII architecture diagram, module map, CLI reference, test/benchmark commands, assumptions, reproducibility guarantees, and Windows host notes.
 - Author `SUBMISSION.md` adhering to the Yubi Problem 4 schema (header + Sections 1–8) within the 800-word limit verified by `make wordcount`, citing only verified figures from `docs/bench_run_2026-12-04.json` and real entries from `AI_LOG.md`, with `[TO FILL]` placeholders for personal/repo metadata.
-- **Result:** DONE (`make wordcount`: cleanly `< 800` words with human `[TO FILL]` headroom; `README.md` complete). Next: **P10 (`aegis-final-gate`)**.
+- **Result:** DONE (`make wordcount`: `742 words (limit 800)` leaving 58 words of margin; `README.md` complete). Next: **P10 (`aegis-final-gate`)**.
+
+## P10: Final Clean-Room Gate & Freeze Readiness
+### Plan
+- Complete `scripts/clean_room.sh` (fresh git clone of committed HEAD, timed `docker build --no-cache`, offline `--network none --read-only --cpus=2` timed `< 180s` run, offline `verify`, full `pytest`, reproducibility `pip freeze` + `requirements.lock` digest check, `wordcount`, `edge_matrix.py`, file size & secret checks).
+- Add `test-heavy` and `edge-matrix` targets to `Makefile` + edge-matrix step to `.github/workflows/ci.yml`.
+- Execute `make test-heavy` (`AEGIS_HEAVY=1`: **31 passed, 324 deselected in 76.05s**, 78.68s wall) and run `scripts/clean_room.sh` via Git Bash cleanly, recording exact measured runtimes and freeze form items.

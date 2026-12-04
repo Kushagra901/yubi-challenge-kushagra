@@ -22,5 +22,8 @@ jobs:
       - name: Run full test suite
         run: make test-all
 
+      - name: Verify E01..E45 edge-case matrix
+        run: make edge-matrix
+
       - name: Check submission word count
         run: make wordcount
