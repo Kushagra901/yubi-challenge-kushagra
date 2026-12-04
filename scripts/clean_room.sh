@@ -12,16 +12,20 @@ cleanup() {
 }
 trap cleanup EXIT
 
-echo "=== [1/7] Cloning committed HEAD to clean temp directory ==="
-git clone --quiet "$repo_root" "$tmp_dir/repo"
-cd "$tmp_dir/repo"
-mkdir -p "$tmp_dir/out"
-
 if command -v cygpath >/dev/null 2>&1; then
+  git_src="$(cygpath -m "$repo_root")"
+  git_dst="$(cygpath -m "$tmp_dir/repo")"
   host_out="$(cygpath -m "$tmp_dir/out")"
 else
+  git_src="$repo_root"
+  git_dst="$tmp_dir/repo"
   host_out="$tmp_dir/out"
 fi
+
+echo "=== [1/7] Cloning committed HEAD to clean temp directory ==="
+git clone --quiet "$git_src" "$git_dst"
+cd "$tmp_dir/repo"
+mkdir -p "$tmp_dir/out"
 
 echo "=== [2/7] Structure, size (<50MB), digest-pinning & secret hygiene ==="
 for req in README.md SUBMISSION.md Dockerfile requirements.lock src tests; do
