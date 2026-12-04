@@ -40,7 +40,8 @@ if [ -n "$big_files" ]; then
   echo "ERROR: files > 50MB found: $big_files" >&2
   exit 1
 fi
-if git grep -nE '(sk-[A-Za-z0-9]{20}|AIza[A-Za-z0-9_-]{30}|ghp_[A-Za-z0-9]{30}|-----BEGIN .* PRIVATE KEY-----)'; then
+secret_re='(sk-''[A-Za-z0-9]{20}|AIza''[A-Za-z0-9_-]{30}|ghp_''[A-Za-z0-9]{30}|-----''BEGIN .* PRIVATE KEY-----)'
+if git grep -nE "$secret_re"; then
   echo "ERROR: possible hardcoded secret detected!" >&2
   exit 1
 fi
