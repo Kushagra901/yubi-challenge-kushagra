@@ -5,10 +5,13 @@ from __future__ import annotations
 import argparse
 import json
 from collections.abc import Sequence
+from dataclasses import asdict
 from typing import Any
 
 from aegis import __version__
+from aegis.ingest.ingestor import ingest_path
 from aegis.pipeline import run_demo_stub
+from aegis.queue.sqlite_queue import SQLiteQueue
 
 SUBCOMMANDS: tuple[str, ...] = (
     "ingest",
@@ -68,6 +71,15 @@ def build_parser() -> argparse.ArgumentParser:
             )
         elif name == "verify":
             sub.add_argument("--ledger", default="out/ledger.jsonl", help="Path to ledger file.")
+        elif name == "ingest":
+            sub.add_argument("--input", default=None, help="JSONL, JSON file, or directory.")
+            sub.add_argument("--db", default="out/aegis.db", help="SQLite queue database path.")
+            sub.add_argument(
+                "--shards",
+                type=int,
+                default=4,
+                help="Number of deterministic shards.",
+            )
 
     return parser
 
@@ -91,6 +103,18 @@ def main(argv: Sequence[str] | None = None) -> int:
     if command == "demo":
         payload = run_demo_stub(budget_seconds=int(args.budget_seconds))
         payload["version"] = __version__
+    elif command == "ingest" and args.input is not None:
+        queue = SQLiteQueue(args.db, num_shards=int(args.shards))
+        stats = ingest_path(args.input, queue, num_shards=int(args.shards))
+        cons = queue.conservation()
+        payload = {
+            "command": "ingest",
+            "status": "ok",
+            "version": __version__,
+            "network_enabled": False,
+            **asdict(stats),
+            "conservation": asdict(cons),
+        }
     else:
         payload = {
             "command": command,
