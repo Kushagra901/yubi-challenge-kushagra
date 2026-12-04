@@ -670,9 +670,20 @@ class SQLiteQueue:
         return [str(r[0]) for r in rows]
 
     def list_cap_call_records(self) -> list[tuple[str, CallRecord]]:
-        """Fetch all stored (call_key, CallRecord) pairs for batch P14 cap registration."""
+        """Fetch valid (call_key, CallRecord) pairs for P14 cap registration.
+
+        Corrupt or poison call payloads are skipped here so per-job worker retries
+        isolate them into dead_letters without aborting the batch.
+        """
         with closing(self._connect()) as conn:
             rows = conn.execute(
                 "SELECT call_key, payload_json FROM calls ORDER BY call_key ASC"
             ).fetchall()
-        return [(str(r[0]), CallRecord.model_validate_json(str(r[1]))) for r in rows]
+        out: list[tuple[str, CallRecord]] = []
+        for row in rows:
+            try:
+                rec = CallRecord.model_validate_json(str(row[1]))
+            except ValueError:
+                continue
+            out.append((str(row[0]), rec))
+        return out

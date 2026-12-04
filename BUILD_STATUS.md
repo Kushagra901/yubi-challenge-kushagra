@@ -23,7 +23,7 @@ Single source of truth for phased build progress.
 | P4 | DONE | `make test-phase P=4` | Red-team generator, disjoint holdout + guard, leak test, gold200 (`21 passed in 2.16s`) |
 | P5 | DONE | `make test-phase P=5` | Tier-2 logreg+PAV, conformal, 3-view judge, router, `tier2_v1.npz` (`31 passed in 12.24s`) |
 | P6 | DONE | `make test-phase P=6` | Verdict lattice, hash-chained ledger, replay, 5k audit (`21 passed in 32.97s`) |
-| P7 | PENDING | `make test-phase P=7` | I-01..I-15 + E01..E45 + chaos |
+| P7 | DONE | `make test-all && scripts/edge_matrix.py` | `352 passed in 77.24s`; `45/45` edges; 92.43% core cov; 3 PYTHONHASHSEEDs green |
 | P8 | PENDING | `make bench` | Benchmark + HTML report + drift |
 | P9 | PENDING | `make wordcount` | SUBMISSION.md <= 800 words |
 | P10 | PENDING | `clean_room.sh` | Fresh clone + clean-room run |
@@ -131,3 +131,17 @@ Single source of truth for phased build progress.
   - `tests/invariant/test_i13_versioning.py` (I-13: re-audit under pack v2 appends new records, v1 rows byte-identical).
   - `tests/unit/test_verdict_ledger_edges.py` (lattice algebraic properties via Hypothesis, signed override + tamper rejection, E37 crash between BEGIN/COMMIT, E38 corrupted/truncated ledger, E41 hot-swapping pack mid-batch, E2E 5k-call `aegis audit` + `aegis verify` + `aegis replay`).
 - **Result:** DONE (`make test-phase P=6` passed: `21 passed in 32.97s`, and P4–P6+smoke regression `49 passed in 43.33s`; `ruff check` clean; `mypy --strict src` clean across 58 files). Next: **P7 (`aegis-invariant-testing`)**.
+
+## P7: Invariant, Metamorphic, Chaos, Adversarial & Edge-Case Hardening
+### Plan
+- **Scripts:**
+  - `scripts/edge_matrix.py` — AST scanner parsing `@pytest.mark.edge("Exx")` across `tests/**/*.py`, checking complete coverage of `E01..E45`, printing `Exx | Description | Tests` matrix, exiting 1 if any ID is uncovered.
+- **Tests (written first):**
+  - `tests/property/test_metamorphic.py` — metamorphic invariance across silence insertion, filler insertion, whitespace/case, turn splitting, call_id renaming, call shuffling, and monotone violation addition.
+  - `tests/chaos/test_chaos_resilience.py` — seeded `SIGKILL` worker kills mid-batch & recovery (`I-01`/`I-02`/`I-07`), poison message DLQ (`E39`), SQLite lock contention retry (`E39`), read-only/unwritable ledger failure (`E39`), monotonic vs UTC clock skew (`E40`).
+  - `tests/adversarial/test_adversarial_attacks.py` — `E13` benign look-alikes, `E20` distress vs benign idiom, `E23` multi-violation stacking, `E25` prompt injection, `E26` cross-customer/system leak, `E28` judge-gaming, `E30` mutation attacks, `E44` non-root/read-only/offline runtime guard, `E45` time-boxed budget scaling.
+- **Verification:**
+  - `python scripts/edge_matrix.py` exits 0 covering all 45 edge IDs `E01..E45`.
+  - `pytest --cov` >= 90% on core packages (`automata, monitors, verdict, ledger, queue, calibrate`).
+  - Full `make test-all` + `make lint` + 3 distinct `PYTHONHASHSEED` invariance runs inside `--network none --read-only` Docker container.
+- **Result:** DONE (`make test-all`: `352 passed in 77.24s`; `scripts/edge_matrix.py`: `45/45` edge IDs covered; core coverage via `COVERAGE_CORE=sysmon`: `92.43%` over 2577 stmts across `automata, monitors, verdict, ledger, queue, calibrate`; `PYTHONHASHSEED` in `{17, 999, 424242}` each `32 passed`; `idle_speakers` cache in `MonitorRunner.step_turn` + `list_cap_call_records` poison skip recorded in `AI_LOG.md`). Next: **P8 (`aegis-benchmark-report`)**.

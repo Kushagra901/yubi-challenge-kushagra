@@ -84,6 +84,7 @@ class StreamingCallState:
     referenced_turns: dict[int, tuple[str, int, int]]  # turn_idx -> (text, orig_start, orig_end)
     first_agent_turn: int | None
     has_agent_turn: bool
+    idle_speakers: frozenset[str] = frozenset()
 
 
 @dataclass(frozen=True, slots=True)
@@ -577,52 +578,58 @@ class MonitorRunner:
 
         speaker = turn.speaker
         has_fired = bool(fired)
-        is_agent = speaker == "agent"
-        is_cust = speaker == "customer"
-        for rid, mon, trans, viol_st, pend_st, sym_ag, sym_cu in self._monitor_items:
-            prev_st = prev_states[rid]
-            cur_dfa = prev_st.dfa_state
-            if has_fired:
-                sym = mon.encode_turn(speaker, fired)
-            elif is_agent:
-                sym = sym_ag
-            elif is_cust:
-                sym = sym_cu
-            else:
-                sym = 0
-            nxt_dfa = trans[cur_dfa][sym]
-            # Fast steady-state path: avoid MonitorState & dict copies on unchanged steady turns.
-            if nxt_dfa == cur_dfa and cur_dfa not in pend_st and cur_dfa not in viol_st:
-                continue
+        idle_speakers = state.idle_speakers
+        if has_fired or speaker not in idle_speakers:
+            is_agent = speaker == "agent"
+            is_cust = speaker == "customer"
+            for rid, mon, trans, viol_st, pend_st, sym_ag, sym_cu in self._monitor_items:
+                prev_st = prev_states[rid]
+                cur_dfa = prev_st.dfa_state
+                if has_fired:
+                    sym = mon.encode_turn(speaker, fired)
+                elif is_agent:
+                    sym = sym_ag
+                elif is_cust:
+                    sym = sym_cu
+                else:
+                    sym = 0
+                nxt_dfa = trans[cur_dfa][sym]
+                # Fast steady-state path: skip copies on unchanged steady turns.
+                if nxt_dfa == cur_dfa and cur_dfa not in pend_st and cur_dfa not in viol_st:
+                    continue
 
-            if new_states is None:
-                new_states = dict(prev_states)
-            nxt_st = mon.step(prev_st, sym, turn_idx=turn_idx)
-            new_states[rid] = nxt_st
-            if (nxt_st.evidence_turns or nxt_st.pending_turns) and turn.text:
-                if turn_idx in nxt_st.evidence_turns or turn_idx in nxt_st.pending_turns:
-                    sr, er = _get_span()
-                    refs[turn_idx] = (turn.text, sr, er)
-            if cur_dfa not in viol_st and nxt_dfa in viol_st:
-                rule = self._rule_by_id[rid]
-                ev_turns = mon.evidence(nxt_st)
-                if turn.text and turn_idx in ev_turns:
-                    se, ee = _get_span()
-                    refs[turn_idx] = (turn.text, se, ee)
-                ev = self._make_evidence(
-                    state.record, rule, ev_turns, state.turn_placeholders, refs
-                )
-                if alerts_list is None:
-                    alerts_list = list(state.early_alerts)
-                alerts_list.append(
-                    RuleViolation(
-                        rule_id=rid,
-                        severity=rule.severity,
-                        tier=rule.tier,
-                        description=rule.description,
-                        evidence=ev,
+                if new_states is None:
+                    new_states = dict(prev_states)
+                nxt_st = mon.step(prev_st, sym, turn_idx=turn_idx)
+                new_states[rid] = nxt_st
+                if (nxt_st.evidence_turns or nxt_st.pending_turns) and turn.text:
+                    if turn_idx in nxt_st.evidence_turns or turn_idx in nxt_st.pending_turns:
+                        sr, er = _get_span()
+                        refs[turn_idx] = (turn.text, sr, er)
+                if cur_dfa not in viol_st and nxt_dfa in viol_st:
+                    rule = self._rule_by_id[rid]
+                    ev_turns = mon.evidence(nxt_st)
+                    if turn.text and turn_idx in ev_turns:
+                        se, ee = _get_span()
+                        refs[turn_idx] = (turn.text, se, ee)
+                    ev = self._make_evidence(
+                        state.record, rule, ev_turns, state.turn_placeholders, refs
                     )
-                )
+                    if alerts_list is None:
+                        alerts_list = list(state.early_alerts)
+                    alerts_list.append(
+                        RuleViolation(
+                            rule_id=rid,
+                            severity=rule.severity,
+                            tier=rule.tier,
+                            description=rule.description,
+                            evidence=ev,
+                        )
+                    )
+            if new_states is not None:
+                idle_speakers = frozenset()
+            elif not has_fired:
+                idle_speakers = idle_speakers | {speaker}
 
         all_fired = state.all_fired | fired if fired else state.all_fired
         return StreamingCallState(
@@ -637,6 +644,7 @@ class MonitorRunner:
             referenced_turns=refs,
             first_agent_turn=first_agent_turn,
             has_agent_turn=has_agent_turn,
+            idle_speakers=idle_speakers,
         )
 
     def finalize_call(
