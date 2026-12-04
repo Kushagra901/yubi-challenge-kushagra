@@ -1,0 +1,26 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Build container image
+        run: make build
+
+      - name: Lint and type-check
+        run: make lint
+
+      - name: Run full test suite
+        run: make test-all
+
+      - name: Check submission word count
+        run: make wordcount

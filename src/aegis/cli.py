@@ -1,0 +1,107 @@
+"""Command-line interface for AegisTrace."""
+
+from __future__ import annotations
+
+import argparse
+import json
+from collections.abc import Sequence
+from typing import Any
+
+from aegis import __version__
+from aegis.pipeline import run_demo_stub
+
+SUBCOMMANDS: tuple[str, ...] = (
+    "ingest",
+    "audit",
+    "report",
+    "verify",
+    "replay",
+    "policy",
+    "calibrate",
+    "bench",
+    "redteam",
+    "demo",
+)
+
+
+def _add_common_flags(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--json",
+        action="store_true",
+        default=False,
+        help="Emit machine-readable JSON output.",
+    )
+
+
+def build_parser() -> argparse.ArgumentParser:
+    """Construct the top-level argparse parser with all AegisTrace subcommands."""
+    parser = argparse.ArgumentParser(
+        prog="aegis",
+        description="AegisTrace: AI Voice Agent Safety and Invariant Verification",
+    )
+    parser.add_argument("--version", action="version", version=f"aegis {__version__}")
+
+    subparsers = parser.add_subparsers(dest="command", required=True)
+
+    for name in SUBCOMMANDS:
+        sub = subparsers.add_parser(name, help=f"Run AegisTrace '{name}' command.")
+        _add_common_flags(sub)
+        if name == "demo":
+            sub.add_argument(
+                "--budget-seconds",
+                type=int,
+                default=150,
+                help="Time budget in seconds for the end-to-end demo workload.",
+            )
+            sub.add_argument("--out", default="out", help="Output directory.")
+        elif name == "bench":
+            sub.add_argument(
+                "--out",
+                default="out",
+                help="Output directory for metrics and report.",
+            )
+            sub.add_argument(
+                "--budget-seconds",
+                type=int,
+                default=150,
+                help="Benchmark time budget.",
+            )
+        elif name == "verify":
+            sub.add_argument("--ledger", default="out/ledger.jsonl", help="Path to ledger file.")
+
+    return parser
+
+
+def _emit(payload: dict[str, Any], as_json: bool) -> None:
+    if as_json:
+        print(json.dumps(payload, sort_keys=True))
+    else:
+        cmd = payload["command"]
+        status = payload["status"]
+        ver = payload["version"]
+        print(f"aegis {ver} [{cmd}]: status={status} (offline, network_enabled=False)")
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    """CLI entry point returning POSIX exit code."""
+    parser = build_parser()
+    args = parser.parse_args(list(argv) if argv is not None else None)
+    command: str = args.command
+
+    if command == "demo":
+        payload = run_demo_stub(budget_seconds=int(args.budget_seconds))
+        payload["version"] = __version__
+    else:
+        payload = {
+            "command": command,
+            "status": "stub",
+            "version": __version__,
+            "network_enabled": False,
+        }
+
+    _emit(payload, bool(args.json))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

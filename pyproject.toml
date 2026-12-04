@@ -1,0 +1,59 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "aegis-trace"
+version = "0.1.0"
+description = "AegisTrace: deterministic policy monitors, conformal-calibrated judge, and tamper-evident ledger for AI voice agents"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "numpy",
+    "pydantic",
+    "pyyaml",
+]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+addopts = "--strict-markers"
+markers = [
+    "smoke: quick container and import smoke test",
+    "invariant: formal invariant verification tests (I-01..I-15)",
+    "edge(id): edge-case catalogue coverage (E01..E45)",
+    "chaos: worker crash and resilience tests",
+    "property: hypothesis property-based tests",
+    "adversarial: red-team and leak tests",
+    "golden: curated gold evaluation set tests",
+    "phase_0: P0 scaffold and reproducibility",
+    "phase_1: P1 ingestion and lease queue",
+    "phase_2: P2 normalizer and PII redactor",
+    "phase_3: P3 policy compiler and DFA monitors",
+    "phase_4: P4 synthetic red-team generator",
+    "phase_5: P5 scoring, conformal calibration, judge, router",
+    "phase_6: P6 verdict lattice and hash-chained ledger",
+    "phase_7: P7 invariant and edge matrix suite",
+    "phase_8: P8 benchmark and HTML report",
+    "phase_9: P9 submission write-up",
+    "phase_10: P10 clean-room verification",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "N", "W"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+mypy_path = "src"
+explicit_package_bases = true
+warn_unused_configs = true
+disallow_any_generics = true

@@ -1,0 +1,10 @@
+numpy
+pydantic
+pyyaml
+pytest
+pytest-cov
+hypothesis
+ruff
+mypy
+types-PyYAML
+pip-tools
