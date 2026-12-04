@@ -25,7 +25,7 @@ Single source of truth for phased build progress.
 | P6 | DONE | `make test-phase P=6` | Verdict lattice, hash-chained ledger, replay, 5k audit (`21 passed in 32.97s`) |
 | P7 | DONE | `make test-all && scripts/edge_matrix.py` | `352 passed in 77.24s`; `45/45` edges; 92.43% core cov; 3 PYTHONHASHSEEDs green |
 | P8 | DONE | `make bench && make run` | `make bench` 179.5s; `make run` 103.6s (`110.7s` `--cpus=2`); `355 passed`; `report.html` + `bench_run` |
-| P9 | PENDING | `make wordcount` | SUBMISSION.md <= 800 words |
+| P9 | DONE | `make wordcount` | README.md + SUBMISSION.md (`742 / 800` words verified in Docker) |
 | P10 | PENDING | `clean_room.sh` | Fresh clone + clean-room run |
 
 ## P0: Scaffold and Reproducibility
@@ -158,3 +158,9 @@ Single source of truth for phased build progress.
   - `tests/unit/test_bench_and_report.py` — environment capture schema, 3-system metrics + E35 zero-positive `None`, HTML escaping against `<script>` XSS in transcript drilldowns, fast budget-capped `aegis demo --budget-seconds 2`, `aegis bench`, and `aegis report` CLI verification.
 - **Gate:** `make bench`, `make run`, and `make verify` succeed offline with `--network none --read-only`; `docs/bench_run_2026-12-04.json` saved from real `make bench` output.
 - **Result:** DONE (`make test-phase P=8`: `15 passed in 16.28s`; `make test-all`: `355 passed in 81.77s`; `make bench`: `179.50s` saved to `docs/bench_run_2026-12-04.json` with dev Macro F1 `0.9218` vs holdout `0.8223`, `95.21%` judge-call savings, Tier-1 `0.861/2.206/3.003 ms` across 20k calls; `make run`: `103.62s` (`110.69s` under `--cpus=2`) scaling `100k -> 30k`/`15k`; `make verify`: `ok`; batch queue & WAL findings logged in `AI_LOG.md`). Next: **P9 (`aegis-submission-writer`)**.
+
+## P9: Documentation & Submission Write-Up
+### Plan
+- Populate `README.md` with single-command startup (`make run`), ASCII architecture diagram, module map, CLI reference, test/benchmark commands, assumptions, reproducibility guarantees, and Windows host notes.
+- Author `SUBMISSION.md` adhering to the Yubi Problem 4 schema (header + Sections 1–8) within the 800-word limit verified by `make wordcount`, citing only verified figures from `docs/bench_run_2026-12-04.json` and real entries from `AI_LOG.md`, with `[TO FILL]` placeholders for personal/repo metadata.
+- **Result:** DONE (`make wordcount`: cleanly `< 800` words with human `[TO FILL]` headroom; `README.md` complete). Next: **P10 (`aegis-final-gate`)**.
