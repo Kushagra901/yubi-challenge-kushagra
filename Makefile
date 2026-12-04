@@ -10,7 +10,7 @@ PREP_OUT = mkdir -p out
 CLEAN_CMD = rm -rf out data/generated .pytest_cache .mypy_cache .ruff_cache
 endif
 
-.PHONY: build prep-out run test test-smoke test-phase test-all lint lint-ruff lint-mypy bench verify wordcount lock clean
+.PHONY: build prep-out run test test-smoke test-phase test-all lint lint-ruff lint-mypy bench verify wordcount lock train clean
 
 build:
 	docker build -t $(IMAGE) .
@@ -52,6 +52,9 @@ wordcount: build
 
 lock:
 	docker run --rm -v "$(CURDIR):/work" -w /work $(BASE_IMAGE) sh -c "pip install --no-cache-dir pip-tools && pip-compile --generate-hashes --allow-unsafe -o requirements.lock requirements.in"
+
+train: build
+	docker run --rm --network none --read-only --tmpfs /tmp -v "$(CURDIR)/data:/app/data" --entrypoint python $(IMAGE) -m aegis.score.train
 
 clean:
 	$(CLEAN_CMD)

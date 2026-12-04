@@ -9,6 +9,7 @@ from dataclasses import asdict
 from typing import Any
 
 from aegis import __version__
+from aegis.calibrate.conformal import calibrate_conformal
 from aegis.gen.generator import generate_dataset, generate_mutation_report, write_dataset_jsonl
 from aegis.ingest.ingestor import ingest_path
 from aegis.normalize.redact import PIIEngine
@@ -16,6 +17,7 @@ from aegis.pipeline import run_demo_stub
 from aegis.policy.dsl import load_policy_pack, pack_content_hash
 from aegis.policy.lint import lint_policy_yaml
 from aegis.queue.sqlite_queue import SQLiteQueue
+from aegis.score.logreg import Tier2Scorer
 
 SUBCOMMANDS: tuple[str, ...] = (
     "ingest",
@@ -113,6 +115,16 @@ def build_parser() -> argparse.ArgumentParser:
                 default=False,
                 help="Compute per-mutation detection rates.",
             )
+        elif name == "calibrate":
+            sub.add_argument("--run", action="store_true", default=False, help="Run calibration.")
+            sub.add_argument("--alpha", type=float, default=0.05, help="Target miscoverage.")
+            sub.add_argument("--seed", type=int, default=2026, help="Calibration data seed.")
+            sub.add_argument("--n", type=int, default=600, help="Split size for cal/test.")
+            sub.add_argument(
+                "--model",
+                default="data/models/tier2_v1.npz",
+                help="Trained Tier-2 weights path.",
+            )
 
     return parser
 
@@ -199,6 +211,48 @@ def main(argv: Sequence[str] | None = None) -> int:
                 "count": len(calls),
                 "output_path": str(out_file),
             }
+    elif command == "calibrate" and args.run:
+        pack = load_policy_pack("policies/pack_v1.yaml")
+        p_hash = pack_content_hash(pack)
+        scorer = Tier2Scorer.load(args.model)
+        cal_calls = generate_dataset(
+            seed=int(args.seed), n=int(args.n), prevalence=0.40, split="cal"
+        )
+        test_calls = generate_dataset(
+            seed=int(args.seed) + 500, n=int(args.n), prevalence=0.40, split="test"
+        )
+        cards: dict[str, dict[str, Any]] = {}
+        for pol in ("P08", "P10", "P12", "P13"):
+            cal_pos = [
+                scorer.score_call(gc.record)[pol]
+                for gc in cal_calls
+                if pol in gc.violated_policies()
+            ]
+            test_pos = [
+                scorer.score_call(gc.record)[pol]
+                for gc in test_calls
+                if pol in gc.violated_policies()
+            ]
+            if len(cal_pos) >= 1:
+                try:
+                    card = calibrate_conformal(
+                        policy_id=pol,
+                        cal_pos_scores=cal_pos,
+                        test_pos_scores=test_pos,
+                        alpha=float(args.alpha),
+                        pack_hash=p_hash,
+                        data_seeds=(int(args.seed), int(args.seed) + 500),
+                    )
+                    cards[pol] = asdict(card)
+                except ValueError as exc:
+                    cards[pol] = {"error": str(exc)}
+        payload = {
+            "command": "calibrate",
+            "status": "ok",
+            "version": __version__,
+            "network_enabled": False,
+            "cards": cards,
+        }
     else:
         payload = {
             "command": command,

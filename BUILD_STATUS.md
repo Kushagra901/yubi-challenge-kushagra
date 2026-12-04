@@ -21,7 +21,7 @@ Single source of truth for phased build progress.
 | P2 | DONE | `make test-phase P=2` | Normalizer, spoken numbers, offset map, PII redactor (`91 passed in 1.73s`, 91% cov on `aegis.normalize`) |
 | P3 | DONE | `make test-phase P=3` | Policy YAML + automata + DFA monitors + oracle (`210 passed in 9.65s`, Aho-Corasick 10.78M tok/s) |
 | P4 | DONE | `make test-phase P=4` | Red-team generator, disjoint holdout + guard, leak test, gold200 (`21 passed in 2.16s`) |
-| P5 | PENDING | `make test-phase P=5` | Tier-2 scorer + conformal + judge + router |
+| P5 | DONE | `make test-phase P=5` | Tier-2 logreg+PAV, conformal, 3-view judge, router, `tier2_v1.npz` (`31 passed in 12.24s`) |
 | P6 | PENDING | `make test-phase P=6` | Verdict lattice + hash-chained ledger + replay |
 | P7 | PENDING | `make test-phase P=7` | I-01..I-15 + E01..E45 + chaos |
 | P8 | PENDING | `make bench` | Benchmark + HTML report + drift |
@@ -96,3 +96,22 @@ Single source of truth for phased build progress.
   - `tests/adversarial/test_leak.py` (6-token n-gram overlap check: detectors vs dev bank, holdout bank vs dev bank, detector source free of call_ids/data paths, holdout import guard).
   - `tests/unit/test_generator.py` (seed determinism byte-for-byte, label char-span validity, prevalence tolerance, split disjointness, mutation report, gold200 validation, CLI `aegis redteam`).
 - **Result:** DONE (`make test-phase P=4` passed: `21 passed in 2.16s`; `ruff check` clean; `mypy --strict src` clean across 45 files; `gold200.jsonl` 200/200 valid covering P01..P16; 0 leak 6-grams). Next: **P5 (`aegis-scoring-conformal`)**.
+
+## P5: Tier-2 Scorer, Conformal Calibration, Tier-3 Judge, and Router
+### Plan
+- **Files:**
+  - `src/aegis/score/features.py` — deterministic `zlib.crc32` hashed word 1-3 grams + char 3-5 grams (`2**18` buckets) over redacted normalized text.
+  - `src/aegis/score/isotonic.py` — Pool-Adjacent-Violators (PAV) monotone probability calibrator.
+  - `src/aegis/score/logreg.py` & `src/aegis/score/train.py` — pure-numpy one-vs-rest Adam + L2 logistic regression with class weights, early stopping, and `.npz` artifact (`data/models/tier2_v1.npz`).
+  - `src/aegis/calibrate/stats.py` — Clopper-Pearson (`math.lgamma` bisection), Wilson interval, seeded bootstrap CI, Cohen's kappa, 15-bin ECE, Brier score, PSI, two-sample KS, Page-Hinkley drift detector, safe precision/recall/F1 (`None` -> `"n/a"`).
+  - `src/aegis/calibrate/conformal.py` — split-conformal quantile (`k = floor(alpha*(n_pos+1))`, `CalibrationTooSmall` guard, `CalibrationCard`).
+  - `src/aegis/judge/{base.py,offline.py,llm_adapter.py}` — 3-view deterministic offline ensemble judge + optional Ollama/OpenAI-compat HTTP adapter with delimited prompt block (E28), strict JSON schema, timeout/retry, 5-failure circuit breaker, hallucinated-span rejection (E31), fail-closed `UNVERIFIED(JUDGE_UNAVAILABLE)` (I-03).
+  - `src/aegis/route/router.py` — cost-aware cascade router, SHA-256 seeded uniform random audit sampler (I-15), and low-risk Tier-3 load shedding (UC8).
+  - `src/aegis/cli.py` & `Makefile` — wire `calibrate` subcommand and `make train` target.
+- **Tests (written first):**
+  - `tests/invariant/test_i03_fail_closed.py` (I-03: judge timeout, malformed JSON, rate limit, hallucinated span, empty/contradictory output, scorer exception => UNVERIFIED).
+  - `tests/invariant/test_i06_no_downgrade.py` (I-06: stub judge always returning PASS cannot downgrade Tier-1 critical).
+  - `tests/invariant/test_i14_conformal.py` (I-14: 5 seeds empirical recall >= 1-alpha within binomial tolerance + 20k exchangeable simulation).
+  - `tests/invariant/test_i15_sampling.py` (I-15: chi-square uniformity across 100k call_ids + strata + seed replay equality).
+  - `tests/unit/test_scoring_conformal_edges.py` (E28, E31-E36, PAV Hypothesis monotonicity, kappa/ECE hand-computed exact values, Tier-2 train/load `.npz`).
+- **Result:** DONE (`make test-phase P=5` passed: `31 passed in 12.24s`; `ruff check` clean; `mypy --strict src` clean across 55 files; `data/models/tier2_v1.npz` trained inside container via `make train`). Next: **P6 (`aegis-verdict-ledger`)**.
