@@ -7,7 +7,7 @@ Yubi Engineering Campus Challenge - Submission Form Checklist
 4. Frozen Commit SHA (40 hex chars)     : [TO FILL AFTER FILLING PERSONAL DETAILS + FREEZE TAG PUSH]
 
 Freeze & Pre-Submit Checklist:
-- Fill [TO FILL] fields in SUBMISSION.md (currently 796/800 words) and re-run `make wordcount`.
+- Fill [TO FILL] fields in SUBMISSION.md (currently 791/800 words) and re-run `make wordcount`.
 - Review 30 sampled records in `tests/golden/gold200.jsonl` manually to confirm label accuracy.
 - Read `AI_LOG.md` (P2, P3, P7, P8 real bugs) and rehearse architecture + trade-off explanations.
 - Run final `git tag submission-freeze` and `git push origin main --tags` BEFORE deadline; do not push after freeze.

@@ -50,7 +50,7 @@ call source -> [Ingest + validate + idempotency] -> SQLite WAL queue (leases, fe
 
 ## Input Format
 
-`aegis ingest` and `aegis audit` accept JSONL (one call object per line) or a directory of `.json` files (sample corpus in `tests/golden/gold200.jsonl`):
+`aegis ingest` and `aegis audit` accept JSONL (one call object per line) or a directory of `.json` files (sample file in [`data/sample/sample_calls.jsonl`](data/sample/sample_calls.jsonl), e.g., `docker run --rm -v "$(CURDIR)/out:/app/out" aegis:latest audit --input data/sample/sample_calls.jsonl --out /app/out`; full golden corpus in `tests/golden/gold200.jsonl`):
 
 ```json
 {
