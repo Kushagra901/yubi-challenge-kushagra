@@ -127,6 +127,16 @@ def test_demo_budget_scaling_benchmark_and_cli_artifacts(
     assert (demo_out / "alerts.jsonl").exists()
     assert verify_ledger(demo_out / "ledger.jsonl", anchors_path=demo_out / "anchors.json").ok
     assert "scaled_notice" in res
+    assert "Scaled workload from 100,000 to" in res["scaled_notice"]
+    assert "reduction)" in res["scaled_notice"]
+
+    # Non-JSON demo CLI prints explicit workload scaling line cleanly for `make run`.
+    txt_out = tmp_path / "cli_demo_out"
+    rc_txt = cli_main(["demo", "--budget-seconds", "1", "--out", str(txt_out)])
+    assert rc_txt == 0
+    stdout_txt = capsys.readouterr().out
+    assert "Scaled workload from 100,000 to" in stdout_txt
+    assert "reduction)" in stdout_txt
 
     bench_out = tmp_path / "bench_out"
     bench_metrics = run_benchmark(

@@ -646,7 +646,7 @@ def run_benchmark(
     return metrics
 
 
-def run_demo(*, budget_seconds: int = 150, out_dir: str | Path = "out") -> dict[str, Any]:
+def run_demo(*, budget_seconds: int = 60, out_dir: str | Path = "out") -> dict[str, Any]:
     """Run end-to-end time-boxed demo with invariant self-checks and 100k scaling profile."""
     t_start = time.perf_counter()
     budget = max(1, int(budget_seconds))
@@ -661,17 +661,20 @@ def run_demo(*, budget_seconds: int = 150, out_dir: str | Path = "out") -> dict[
     env = capture_environment(pack_hash=pack_hash, seeds=(101, 202, 303))
 
     fast_mode = budget <= 5
-    sample_n = 80 if fast_mode else (5_000 if budget < 90 else 10_000)
+    tight_budget = (not fast_mode) and budget < 90
+    sample_n = 80 if fast_mode else (5_000 if tight_budget else 10_000)
     workers = 1 if fast_mode else min(4, os.cpu_count() or 1)
     target_100k = 100_000
 
-    drift_stats = _measure_drift(scorer=scorer, n_drift=min(300, 60 if fast_mode else 300))
+    n_drift_demo = 60 if fast_mode else (150 if tight_budget else 300)
+    n_cal_demo = 120 if fast_mode else (2_000 if tight_budget else 4_000)
+    drift_stats = _measure_drift(scorer=scorer, n_drift=n_drift_demo)
     cal_cards, thresholds = _fit_calibration_cards(
         pack_hash=pack_hash,
         scorer=scorer,
         cal_seed=2026,
         test_seed=2526,
-        n_cal=120 if fast_mode else 4_000,
+        n_cal=n_cal_demo,
         alpha=0.05,
         stale=bool(drift_stats["guarantee_stale"]),
     )
@@ -767,12 +770,15 @@ def run_demo(*, budget_seconds: int = 150, out_dir: str | Path = "out") -> dict[
                 chunk_idx += 1
 
     extrap_100k_s = round(target_100k / max(1.0, measured_cps), 2)
+    scale_pct = round(100.0 * load_executed / float(target_100k), 1)
+    scale_factor = round(target_100k / float(max(1, load_executed)), 1)
     scaled_notice = (
-        f"scaled from {target_100k} to {load_executed} calls to stay inside {budget}s "
+        f"Scaled workload from {target_100k:,} to {load_executed:,} calls "
+        f"({scale_pct}% of target; {scale_factor}x reduction) to fit {budget}s budget "
         f"(measured {measured_cps:.1f} calls/s; extrapolated 100k time={extrap_100k_s}s)"
     )
 
-    eval_n = 40 if fast_mode else 300
+    eval_n = 40 if fast_mode else (150 if tight_budget else 300)
     dev_eval = generate_dataset(seed=101, n=eval_n, prevalence=0.10, split="test")
     hold_eval = generate_holdout_dataset(seed=10101, n=eval_n, prevalence=0.10)
     dev_comp = compare_three_systems(
@@ -787,8 +793,8 @@ def run_demo(*, budget_seconds: int = 150, out_dir: str | Path = "out") -> dict[
         demo_pp_meta = {"n_calls": eval_n, "prevalence": 0.10, "seeds": [101]}
     else:
         pp_seeds = (101, 202, 303, 404, 505)
-        pp_n = 800
-        pp_prev = 0.30
+        pp_n = 450 if tight_budget else 800
+        pp_prev = 0.35 if tight_budget else 0.30
         pp_runs: list[dict[str, Any]] = []
         for s in pp_seeds:
             pp_calls = generate_dataset(seed=s + 20_000, n=pp_n, prevalence=pp_prev, split="test")
@@ -816,8 +822,8 @@ def run_demo(*, budget_seconds: int = 150, out_dir: str | Path = "out") -> dict[
         pack=pack,
         scorer=scorer,
         thresholds=thresholds,
-        n_calls=100 if fast_mode else 2_000,
-        warmup=20 if fast_mode else 200,
+        n_calls=100 if fast_mode else (1_000 if tight_budget else 2_000),
+        warmup=20 if fast_mode else (100 if tight_budget else 200),
     )
 
     metrics: dict[str, Any] = {

@@ -29,4 +29,4 @@ COPY --chown=aegis:aegis data ./data
 USER aegis
 
 ENTRYPOINT ["python", "-m", "aegis.cli"]
-CMD ["demo", "--budget-seconds", "150"]
+CMD ["demo", "--budget-seconds", "60"]
