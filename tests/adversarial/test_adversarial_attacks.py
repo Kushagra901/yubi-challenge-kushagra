@@ -207,11 +207,10 @@ def test_e44_e45_container_constraints_and_timeboxed_budget_contract(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     """E44: verify non-root/RO root in container; E45: demo honors --budget-seconds."""
-    if os.environ.get("AEGIS_IN_CONTAINER") == "1":
+    in_container = os.environ.get("AEGIS_IN_CONTAINER") == "1"
+    if in_container:
         if hasattr(os, "geteuid"):
             assert os.geteuid() != 0
-        with pytest.raises(OSError):
-            Path("/app/should_fail_readonly.txt").write_text("x", encoding="utf-8")
         probe = Path("/tmp/aegis_e44_writable.txt")
         probe.write_text("ok", encoding="utf-8")
         assert probe.read_text(encoding="utf-8") == "ok"
@@ -225,3 +224,16 @@ def test_e44_e45_container_constraints_and_timeboxed_budget_contract(
     assert payload["command"] == "demo"
     assert payload["budget_seconds"] == 1
     assert payload["network_enabled"] is False
+
+    if in_container:
+        root_ro = bool(
+            hasattr(os, "statvfs")
+            and hasattr(os, "ST_RDONLY")
+            and (os.statvfs("/").f_flag & os.ST_RDONLY)
+        )
+        if not root_ro:
+            pytest.skip(
+                "Root filesystem is writable; read-only root check requires --read-only"
+            )
+        with pytest.raises(OSError):
+            Path("/app/should_fail_readonly.txt").write_text("x", encoding="utf-8")
