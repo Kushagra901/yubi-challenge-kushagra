@@ -54,7 +54,9 @@ class BinaryLogRegModel:
 
     def predict_proba(self, feats: dict[int, float]) -> float:
         raw = self.raw_score(feats)
-        return self.calibrator.predict_one(raw)
+        iso = self.calibrator.predict_one(raw)
+        # Convex blend preserves monotonicity while avoiding degenerate {0, 1} PAV step collapse.
+        return max(0.0, min(1.0, 0.30 * raw + 0.70 * iso))
 
 
 def _fit_binary_adam(
@@ -65,9 +67,9 @@ def _fit_binary_adam(
     val_feats: list[dict[int, float]],
     val_y: list[int],
     seed: int,
-    epochs: int = 20,
-    lr: float = 0.08,
-    l2: float = 1e-4,
+    epochs: int = 24,
+    lr: float = 0.06,
+    l2: float = 7e-4,
 ) -> BinaryLogRegModel:
     rng = np.random.default_rng(seed)
     w = np.zeros(NUM_BUCKETS, dtype=np.float64)
@@ -76,6 +78,22 @@ def _fit_binary_adam(
     bias = 0.0
     m_b = 0.0
     v_b = 0.0
+
+    # Pre-pack sparse dicts as contiguous NumPy index/value arrays for C-speed dot products.
+    tr_arrays = [
+        (
+            np.fromiter(f.keys(), dtype=np.int64, count=len(f)),
+            np.fromiter(f.values(), dtype=np.float64, count=len(f)),
+        )
+        for f in train_feats
+    ]
+    va_arrays = [
+        (
+            np.fromiter(f.keys(), dtype=np.int64, count=len(f)),
+            np.fromiter(f.values(), dtype=np.float64, count=len(f)),
+        )
+        for f in val_feats
+    ]
 
     n_samples = len(train_feats)
     n_pos = max(1, sum(train_y))
@@ -101,17 +119,15 @@ def _fit_binary_adam(
             grad_b = 0.0
             for idx_int in batch_ids:
                 i = int(idx_int)
-                feats = train_feats[i]
+                cols_i, vals_i = tr_arrays[i]
                 y = train_y[i]
-                z = bias
-                for col, fval in feats.items():
-                    z += float(w[col]) * fval
+                z = bias + (float(np.dot(w[cols_i], vals_i)) if len(cols_i) else 0.0)
                 p = _sigmoid(z)
                 sample_w = pos_weight if y == 1 else 1.0
                 err = sample_w * (p - float(y))
                 grad_b += err
-                for col, fval in feats.items():
-                    grad_acc[col] = grad_acc.get(col, 0.0) + err * fval
+                for col_i, fval in zip(cols_i.tolist(), vals_i.tolist(), strict=True):
+                    grad_acc[col_i] = grad_acc.get(col_i, 0.0) + err * fval
 
             inv_bs = 1.0 / float(len(batch_ids))
             grad_b *= inv_bs
@@ -122,9 +138,9 @@ def _fit_binary_adam(
             bias -= lr * (m_b / bc1) / (math.sqrt(v_b / bc2) + eps)
 
             if grad_acc:
-                cols = np.fromiter(grad_acc.keys(), dtype=np.int64)
-                grads = np.fromiter(grad_acc.values(), dtype=np.float64) * inv_bs
-                grads += l2 * w[cols]
+                cols = np.fromiter(grad_acc.keys(), dtype=np.int64, count=len(grad_acc))
+                grads = np.fromiter(grad_acc.values(), dtype=np.float64, count=len(grad_acc))
+                grads = grads * inv_bs + l2 * w[cols]
                 m[cols] = beta1 * m[cols] + (1.0 - beta1) * grads
                 v[cols] = beta2 * v[cols] + (1.0 - beta2) * (grads * grads)
                 m_hat = m[cols] / bc1
@@ -132,16 +148,14 @@ def _fit_binary_adam(
                 w[cols] -= lr * m_hat / (np.sqrt(v_hat) + eps)
 
         # Validation weighted BCE for early stopping
-        if val_feats:
+        if va_arrays:
             val_loss = 0.0
-            for vf, vy in zip(val_feats, val_y, strict=True):
-                z = bias
-                for col, fval in vf.items():
-                    z += float(w[col]) * fval
+            for (vcols, vvals), vy in zip(va_arrays, val_y, strict=True):
+                z = bias + (float(np.dot(w[vcols], vvals)) if len(vcols) else 0.0)
                 p = max(1e-7, min(1.0 - 1e-7, _sigmoid(z)))
                 sw = pos_weight if vy == 1 else 1.0
                 val_loss -= sw * (vy * math.log(p) + (1 - vy) * math.log(1.0 - p))
-            val_loss /= float(len(val_feats))
+            val_loss /= float(len(va_arrays))
             if val_loss < best_loss - 1e-5:
                 best_loss = val_loss
                 best_w = w.copy()
@@ -152,10 +166,8 @@ def _fit_binary_adam(
 
     # Fit isotonic calibrator on validation split
     raw_val = []
-    for vf in val_feats:
-        z = final_b
-        for col, fval in vf.items():
-            z += float(final_w[col]) * fval
+    for vcols, vvals in va_arrays:
+        z = final_b + (float(np.dot(final_w[vcols], vvals)) if len(vcols) else 0.0)
         raw_val.append(_sigmoid(z))
     cal = IsotonicCalibrator.fit(raw_val, val_y)
     return BinaryLogRegModel(policy_id=policy_id, weights=final_w, bias=final_b, calibrator=cal)

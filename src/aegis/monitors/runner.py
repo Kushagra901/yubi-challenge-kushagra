@@ -18,7 +18,13 @@ from aegis.monitors.dfa_monitors import (
     compile_monitor,
 )
 from aegis.normalize.normalizer import Normalizer, NormText, TokenVocab
-from aegis.normalize.redact import EvidenceSpan, PIIEngine, PIIEvent, apply_redaction_to_slice
+from aegis.normalize.redact import (
+    EvidenceSpan,
+    PIIEngine,
+    PIIEvent,
+    apply_redaction_to_slice,
+    focus_sentence_span,
+)
 from aegis.policy.dsl import AtomDef, PolicyPack, RuleDef
 from aegis.schema import CallRecord, ReasonCode, Turn
 
@@ -84,6 +90,7 @@ class StreamingCallState:
     referenced_turns: dict[int, tuple[str, int, int]]  # turn_idx -> (text, orig_start, orig_end)
     first_agent_turn: int | None
     has_agent_turn: bool
+    last_agent_turn: int | None = None
     idle_speakers: frozenset[str] = frozenset()
 
 
@@ -308,8 +315,22 @@ class MonitorRunner:
 
         self._monitors: dict[str, Monitor] = {}
         self._rule_by_id: dict[str, RuleDef] = {}
+        self._rule_focus_atoms: dict[str, frozenset[str]] = {}
         for rule in pack.rules:
             self._rule_by_id[rule.id] = rule
+            focus: list[str] = []
+            if rule.forbidden_before:
+                focus.append(rule.forbidden_before)
+            if rule.forbid_after:
+                focus.extend(rule.forbid_after)
+            if rule.atom:
+                focus.append(rule.atom)
+            if rule.trigger:
+                focus.append(rule.trigger)
+            if rule.atoms:
+                focus.extend(rule.atoms)
+            if focus:
+                self._rule_focus_atoms[rule.id] = frozenset(focus)
             if not rule.enabled:
                 continue
             spec = _build_monitor_spec(rule)
@@ -442,19 +463,49 @@ class MonitorRunner:
         ev_turns: tuple[int, ...],
         turn_placeholders: dict[int, list[tuple[int, int, str]]],
         referenced_turns: Mapping[int, tuple[str, int, int]],
+        pii_events: tuple[PIIEvent, ...] = (),
+        tool_calls_by_turn: Mapping[int, tuple[int, ...]] | None = None,
     ) -> tuple[EvidenceSpan, ...]:
         spans: list[EvidenceSpan] = []
+        focus_ids = self._rule_focus_atoms.get(rule.id, frozenset())
         for tidx in ev_turns:
             ref = referenced_turns.get(tidx)
             if ref is not None:
                 raw_text, os_, oe_ = ref
             elif 0 <= tidx < len(record.turns):
                 raw_text = record.turns[tidx].text
-                os_, oe_ = 0, len(raw_text)
+                norm_fallback = self.normalizer.normalize(raw_text, read_only_vocab=True)
+                os_, oe_ = (
+                    (norm_fallback.spans[0][0], norm_fallback.spans[-1][1])
+                    if norm_fallback.spans
+                    else (0, len(raw_text))
+                )
             else:
                 continue
             if not raw_text or os_ >= oe_:
                 continue
+            if focus_ids and 0 <= tidx < len(record.turns) and rule.pattern != "eventually_at_end":
+                norm_t = self.normalizer.normalize(
+                    raw_text, include_omap=True, read_only_vocab=True
+                )
+                tc_idx = (
+                    tool_calls_by_turn.get(tidx, ()) if tool_calls_by_turn is not None else None
+                )
+                _, atom_spans = self.match_turn_atoms(
+                    record.turns[tidx],
+                    norm_t,
+                    record,
+                    pii_events,
+                    tidx,
+                    tool_indices=tc_idx,
+                )
+                matched = [
+                    sp
+                    for aid in focus_ids
+                    for sp in atom_spans.get(aid, ())
+                ]
+                if matched:
+                    os_, oe_ = focus_sentence_span(raw_text, matched, norm=norm_t)
             excerpt = apply_redaction_to_slice(
                 raw_text, os_, oe_, turn_placeholders.get(tidx, [])
             )
@@ -551,6 +602,7 @@ class MonitorRunner:
         turn_span: tuple[int, int] | None = None
         first_agent_turn = state.first_agent_turn
         has_agent_turn = state.has_agent_turn
+        last_agent_turn = state.last_agent_turn
 
         def _get_span() -> tuple[int, int]:
             nonlocal turn_span, norm
@@ -570,6 +622,7 @@ class MonitorRunner:
             refs[0] = (turn.text, s0, e0)
         if turn.speaker == "agent":
             has_agent_turn = True
+            last_agent_turn = turn_idx
             if first_agent_turn is None:
                 first_agent_turn = turn_idx
                 if turn.text:
@@ -613,7 +666,13 @@ class MonitorRunner:
                         se, ee = _get_span()
                         refs[turn_idx] = (turn.text, se, ee)
                     ev = self._make_evidence(
-                        state.record, rule, ev_turns, state.turn_placeholders, refs
+                        state.record,
+                        rule,
+                        ev_turns,
+                        state.turn_placeholders,
+                        refs,
+                        state.pii_events,
+                        state.tool_calls_by_turn,
                     )
                     if alerts_list is None:
                         alerts_list = list(state.early_alerts)
@@ -644,6 +703,7 @@ class MonitorRunner:
             referenced_turns=refs,
             first_agent_turn=first_agent_turn,
             has_agent_turn=has_agent_turn,
+            last_agent_turn=last_agent_turn,
             idle_speakers=idle_speakers,
         )
 
@@ -666,8 +726,16 @@ class MonitorRunner:
             if mon.verdict(st, at_end=True) == MonitorVerdict.VIOLATION:
                 rule = self._rule_by_id[rid]
                 ev_turns = mon.evidence(st)
+                if rule.pattern == "eventually_at_end" and state.last_agent_turn is not None:
+                    ev_turns = (state.last_agent_turn,)
                 ev = self._make_evidence(
-                    record, rule, ev_turns, state.turn_placeholders, state.referenced_turns
+                    record,
+                    rule,
+                    ev_turns,
+                    state.turn_placeholders,
+                    state.referenced_turns,
+                    state.pii_events,
+                    state.tool_calls_by_turn,
                 )
                 violations.append(
                     RuleViolation(

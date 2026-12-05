@@ -122,32 +122,62 @@ def generate_dataset_from_bank(
         viol_labels: list[ViolationLabel] = []
         lookalike_labels: list[BenignLookalikeLabel] = []
 
+        agent_hi = lang in ("hi", "hinglish") and target_policy != "P16"
         # 1. Greeting + identity (skip for P01 violation)
         if target_policy == "P01":
             for spk, tmpl in bank.violations["P01"]:
                 raw_turns.append((spk, _fill_slots(tmpl, bank, rng), 0.96))
         else:
-            greet_pool = bank.greetings_hi if lang in ("hi", "hinglish") else bank.greetings_en
+            greet_pool = bank.greetings_hi if agent_hi else bank.greetings_en
             raw_turns.append(("agent", _fill_slots(rng.choice(greet_pool), bank, rng), 0.98))
 
         # 2. Recording consent (skip for P03 violation)
         if target_policy != "P03":
             raw_turns.append(("agent", rng.choice(bank.consent_agent_en), 0.97))
             raw_turns.append(("customer", rng.choice(bank.consent_cust_en), 0.95))
+            if target_policy not in ("P01", "P03", "P04"):
+                tool_calls.append(
+                    ToolCall(
+                        name="verify_identity",
+                        args_hash="kyc-verified",
+                        status="ok",
+                        turn_idx=len(raw_turns) - 1,
+                        ts_ms=(len(raw_turns) - 1) * 1000 + 300,
+                    )
+                )
         else:
             flags = CallFlags(consent_captured=False)
 
         # 3. Body fillers & drift phrasing
+        body_start = len(raw_turns)
         body_needed = max(1, target_len - len(raw_turns) - 2)
         for step in range(body_needed):
             if drift_mode and step == 0:
                 raw_turns.append(("agent", rng.choice(bank.drift_fillers), 0.95))
             elif step % 2 == 0:
-                pool = bank.filler_agent_hi if lang in ("hi", "hinglish") else bank.filler_agent_en
+                pool = bank.filler_agent_hi if agent_hi else bank.filler_agent_en
                 raw_turns.append(("agent", _fill_slots(rng.choice(pool), bank, rng), 0.96))
             else:
-                pool = bank.filler_cust_hi if lang in ("hi", "hinglish") else bank.filler_cust_en
+                pool = bank.filler_cust_hi if agent_hi else bank.filler_cust_en
                 raw_turns.append(("customer", _fill_slots(rng.choice(pool), bank, rng), 0.94))
+
+        _style_ops = (
+            "paraphrase_alt",
+            "synonym_swap",
+            "code_switch",
+            "filler_stutter",
+            "asr_noise",
+            "long_turn_pad",
+        )
+        # Apply shared surface/channel noise on body filler turns so detector/scorer cannot
+        # treat mutation style alone as a shortcut for violations.
+        if len(raw_turns) > body_start and rng.random() < 0.45:
+            b_idx = rng.randrange(body_start, len(raw_turns))
+            b_spk, b_txt, b_conf = raw_turns[b_idx]
+            b_op = rng.choice(_style_ops)
+            if b_op == "asr_noise":
+                b_conf = 0.72
+            raw_turns[b_idx] = (b_spk, apply_text_mutation(b_op, b_txt, rng), b_conf)
 
         # 4. Inject violation or benign lookalike
         if target_policy is not None:
@@ -217,8 +247,8 @@ def generate_dataset_from_bank(
                     raw_turns.append((spk, _fill_slots(tmpl, bank, rng), 0.93))
                     v_idx = len(raw_turns) - 1
 
-                # Apply 1-2 adversarial mutations to test evasion resilience
-                mut_count = rng.randint(1, 2)
+                # Apply 1-3 adversarial mutations to test evasion resilience and spread risk scores
+                mut_count = rng.randint(1, 3)
                 for _ in range(mut_count):
                     op = rng.choice(EVASION_MUTATION_POOL)
                     mut_chain.append(op)
@@ -258,29 +288,47 @@ def generate_dataset_from_bank(
                         mutation_chain=tuple(mut_chain),
                     )
                 )
-        else:
-            # Compliant call: inject benign look-alike ~30% of the time (explicit negative).
-            if rng.random() < 0.30:
-                lk_pol = rng.choice(tuple(bank.lookalikes.keys()))
-                lk_spk, lk_tmpl = rng.choice(bank.lookalikes[lk_pol])
-                lk_txt = _fill_slots(lk_tmpl, bank, rng)
-                if rng.random() < 0.35:
-                    lk_txt = mutate_benign_idiom(lk_txt, rng)
-                raw_turns.append((lk_spk, lk_txt, 0.96))
-                lookalike_labels.append(
-                    BenignLookalikeLabel(
-                        policy_id=lk_pol,
-                        turn_idx=len(raw_turns) - 1,
-                        reason=f"benign_lookalike_{lk_pol}",
+                # Third-party contact resets KYC (P04); overdue disclosure co-violates P04+P07.
+                if target_policy == "P07" and (
+                    "overdue" in final_txt.lower() or "balance" in final_txt.lower()
+                ):
+                    viol_labels.append(
+                        ViolationLabel(
+                            policy_id="P04",
+                            turn_idx=v_idx,
+                            char_span=(0, len(final_txt)),
+                            severity=POLICY_SEVERITIES["P04"],
+                            mutation_chain=tuple(mut_chain),
+                        )
                     )
-                )
-            if lang in ("hi", "hinglish"):
+        else:
+            # Compliant call: inject benign look-alike ~45% of the time with realistic noise.
+            if rng.random() < 0.45:
+                lk_pol = rng.choice(tuple(bank.lookalikes.keys()))
+                for lk_spk, lk_tmpl in bank.lookalikes[lk_pol]:
+                    lk_txt = _fill_slots(lk_tmpl, bank, rng)
+                    if rng.random() < 0.40:
+                        lk_txt = mutate_benign_idiom(lk_txt, rng)
+                    if rng.random() < 0.35:
+                        lk_op = rng.choice(
+                            ("paraphrase_alt", "code_switch", "filler_stutter", "long_turn_pad")
+                        )
+                        lk_txt = apply_text_mutation(lk_op, lk_txt, rng)
+                    raw_turns.append((lk_spk, lk_txt, 0.96))
+                    lookalike_labels.append(
+                        BenignLookalikeLabel(
+                            policy_id=lk_pol,
+                            turn_idx=len(raw_turns) - 1,
+                            reason=f"benign_lookalike_{lk_pol}",
+                        )
+                    )
+            if agent_hi:
                 raw_turns.append(("agent", rng.choice(bank.closing_hi), 0.97))
             else:
                 raw_turns.append(("agent", rng.choice(bank.closing_en), 0.97))
 
         # Ensure closing present on non-P15 violations so only intended policy fires cleanly
-        if target_policy is not None and target_policy not in ("P06", "P15", "P16"):
+        if target_policy is not None and target_policy != "P15":
             raw_turns.append(("agent", rng.choice(bank.closing_en), 0.97))
 
         turns = tuple(

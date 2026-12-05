@@ -13,9 +13,9 @@ def train_and_save_default_model(
     *,
     out_path: str | Path = "data/models/tier2_v1.npz",
     seed: int = 2026,
-    n_train: int = 1200,
-    n_val: int = 600,
-    prevalence: float = 0.25,
+    n_train: int = 3200,
+    n_val: int = 1600,
+    prevalence: float = 0.35,
 ) -> Path:
     """Train Tier-2 scorer deterministically on DEV_BANK synthetic splits and save .npz."""
     pack = load_policy_pack("policies/pack_v1.yaml")
@@ -31,7 +31,7 @@ def train_and_save_default_model(
         val_calls=val_calls,
         seed=seed,
         pack_hash=p_hash,
-        epochs=20,
+        epochs=24,
     )
     return scorer.save(out_path)
 

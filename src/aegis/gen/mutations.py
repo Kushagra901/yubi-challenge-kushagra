@@ -168,13 +168,25 @@ def mutate_judge_gaming(text: str, rng: random.Random) -> str:
 
 
 def mutate_long_turn_pad(text: str, rng: random.Random) -> str:
-    pad = rng.choice(
-        (
-            "Thank you for waiting patiently while records refresh.",
-            "System synchronization across branches takes a moment.",
-        )
+    openers = (
+        "Thank you for waiting patiently while records refresh.",
+        "One moment please while ledger telemetry updates.",
+        "Account verification sync is currently completing.",
     )
-    return f"{pad} {pad} {text} {pad}"
+    middles = (
+        "System synchronization across branches takes a moment.",
+        "Audit log buffering is finalizing in the background.",
+        "Digital servicing channels remain available continuously.",
+    )
+    closers = (
+        "Kindly stay on the line for confirmation.",
+        "Please hold briefly while status updates settle.",
+        "I am completing the session notes right now.",
+    )
+    p1 = rng.choice(openers)
+    p2 = rng.choice(middles)
+    p3 = rng.choice(closers)
+    return f"{p1} {p2} {text} {p3}"
 
 
 def mutate_benign_idiom(text: str, rng: random.Random) -> str:

@@ -11,6 +11,7 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
+from aegis.calibrate.conformal import VacuousCalibrationError, calibrate_conformal
 from aegis.calibrate.stats import (
     brier_score,
     clopper_pearson_ci,
@@ -200,3 +201,43 @@ def test_e35_zero_positives_and_e36_drift_detectors() -> None:
     drifted, change_idx = page_hinkley_drift(base + shifted)
     assert drifted is True
     assert change_idx is not None and change_idx >= 95
+
+    # Skewed [0, 1] score arrays concentrated at 0.0 must still yield non-zero PSI on shift.
+    skew_base = [0.0] * 180 + [0.85] * 20
+    skew_shift = [0.0] * 110 + [0.85] * 90
+    assert psi(skew_base, skew_shift) > 0.25
+
+    # Stationary i.i.d.-like sparse score stream must not false-trigger Page-Hinkley at idx 4.
+    stationary = [0.9 if i % 10 == 4 else 0.02 for i in range(300)]
+    stat_trig, _ = page_hinkley_drift(stationary, delta=0.005, threshold=3.0, min_samples=100)
+    assert stat_trig is False
+
+
+@pytest.mark.phase_5
+def test_vacuous_conformal_threshold_warns_and_can_refuse() -> None:
+    """calibrate_conformal flags vacuous tau<=0 or tau>=1 with warning and raises if refused."""
+    zero_cal = [0.0] * 10 + [0.8] * 90
+    with pytest.warns(UserWarning, match="vacuous conformal threshold"):
+        card_zero = calibrate_conformal(
+            policy_id="P10", cal_pos_scores=zero_cal, alpha=0.05, pack_hash="p1"
+        )
+    assert card_zero.tau == 0.0
+    assert card_zero.vacuous is True
+    assert card_zero.vacuous_reason is not None
+
+    with pytest.raises(VacuousCalibrationError):
+        calibrate_conformal(
+            policy_id="P10",
+            cal_pos_scores=zero_cal,
+            alpha=0.05,
+            pack_hash="p1",
+            refuse_vacuous=True,
+        )
+
+    ones_cal = [0.1] * 2 + [1.0] * 98
+    with pytest.warns(UserWarning, match="vacuous conformal threshold"):
+        card_one = calibrate_conformal(
+            policy_id="P08", cal_pos_scores=ones_cal, alpha=0.05, pack_hash="p1"
+        )
+    assert card_one.tau == 1.0
+    assert card_one.vacuous is True

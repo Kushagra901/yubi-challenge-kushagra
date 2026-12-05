@@ -264,6 +264,16 @@ def evaluate_aegis_cascade(
     any_truth_list: list[int] = []
     judge_calls = 0
     escalated_calls = 0
+    reason_counts: dict[str, int] = {
+        "tier1_critical": 0,
+        "tool_anomaly": 0,
+        "monitors_unverified": 0,
+        "conflicting_duplicate": 0,
+        "semantic_cue": 0,
+        "uncertainty_band": 0,
+        "tier2_positive": 0,
+        "random_audit": 0,
+    }
     rand_sampled = 0
     rand_missed = 0
 
@@ -296,6 +306,8 @@ def evaluate_aegis_cascade(
 
         if decision.escalate:
             escalated_calls += 1
+            for r in decision.reasons:
+                reason_counts[r] = reason_counts.get(r, 0) + 1
             pii_tuples = tuple((e.type, e.turn_idx, e.speaker) for e in red.events)
             view = CallView.from_record(red.record, pii_events=pii_tuples)
             for pid in _JUDGE_TARGET_POLICIES:
@@ -341,9 +353,11 @@ def evaluate_aegis_cascade(
         {
             "system": "aegis_cascade",
             **tbl,
+            "total_calls": len(calls),
             "judge_calls": judge_calls,
             "escalated_calls": escalated_calls,
             "escalation_rate_pct": round(100.0 * escalated_calls / float(max(1, len(calls))), 2),
+            "escalation_reasons": reason_counts,
             "judge_calls_saved_pct": round(saved_pct, 2),
             "elapsed_s": round(elapsed, 4),
             "modeled_llm_cost_usd_per_100k": modeled_per_100k,

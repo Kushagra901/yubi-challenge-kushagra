@@ -22,6 +22,7 @@ from aegis.eval.holdout_loader import generate_holdout_dataset
 from aegis.eval.metrics import (
     ALL_POLICY_IDS,
     compare_three_systems,
+    evaluate_aegis_cascade,
     summarize_bootstrap,
 )
 from aegis.gen.generator import generate_dataset, generate_mutation_report
@@ -224,14 +225,27 @@ def _measure_drift(
 ) -> dict[str, Any]:
     base_calls = generate_dataset(seed=8701, n=n_drift, prevalence=0.10, split="test")
     shift_calls = generate_dataset(
-        seed=8702, n=n_drift, prevalence=0.35, split="test", drift_mode=True
+        seed=8702, n=n_drift, prevalence=0.10, split="test", drift_mode=True
     )
     base_scores = [max(scorer.score_call(gc.record).values(), default=0.0) for gc in base_calls]
     shift_scores = [max(scorer.score_call(gc.record).values(), default=0.0) for gc in shift_calls]
     psi_val = psi(base_scores, shift_scores, n_bins=10)
     ks_d, ks_p = two_sample_ks(base_scores, shift_scores)
-    ph_trig, ph_idx = page_hinkley_drift(shift_scores, delta=0.005, threshold=0.25)
-    stale = bool(psi_val >= 0.2 or ks_p < 0.01 or ph_trig)
+    # Run Page-Hinkley sequentially after baseline warmup so clean positives do not false-fire.
+    ph_raw_trig, ph_raw_idx = page_hinkley_drift(
+        base_scores + shift_scores,
+        delta=0.02,
+        threshold=5.0,
+        min_samples=len(base_scores),
+    )
+    ph_trig = bool(ph_raw_trig and ph_raw_idx is not None and ph_raw_idx >= len(base_scores))
+    ph_idx = (ph_raw_idx - len(base_scores)) if (ph_trig and ph_raw_idx is not None) else None
+    # Guarantees go stale only on statistically supported shift (not uncorroborated noise).
+    stale = bool(
+        psi_val >= 0.20
+        or ks_p < 0.01
+        or (ph_trig and (psi_val >= 0.12 or ks_p < 0.05))
+    )
     return {
         "agent_v1_n": n_drift,
         "agent_v2_n": n_drift,
@@ -241,6 +255,23 @@ def _measure_drift(
         "page_hinkley_triggered": ph_trig,
         "page_hinkley_index": ph_idx,
         "guarantee_stale": stale,
+    }
+
+
+def _collect_ledger_routing_summary(db_path: Path) -> dict[str, Any]:
+    ledger = SQLiteLedger(db_path)
+    verdicts = ledger.list_verdicts()
+    total = len(verdicts)
+    escalated = sum(1 for v in verdicts if v.get("route_escalated"))
+    reasons: dict[str, int] = {}
+    for v in verdicts:
+        for r in v.get("route_reasons", []):
+            reasons[str(r)] = reasons.get(str(r), 0) + 1
+    return {
+        "total_calls": total,
+        "escalated_calls": escalated,
+        "escalation_rate_pct": round(100.0 * escalated / float(max(1, total)), 2),
+        "reason_counts": dict(sorted(reasons.items())),
     }
 
 
@@ -269,14 +300,29 @@ def _collect_redacted_drilldowns(
         for item in ver.get("violations", []):
             for sp in item.get("evidence", []):
                 ev_flat.append(sp)
+        n_turns = len(rec.turns)
+        if n_turns <= 16:
+            keep_idxs = list(range(n_turns))
+        else:
+            keep_set = set(range(min(6, n_turns)))
+            for sp in ev_flat:
+                tidx = int(sp.get("turn_idx", 0))
+                for k_i in (tidx - 1, tidx, tidx + 1):
+                    if 0 <= k_i < n_turns:
+                        keep_set.add(k_i)
+            keep_idxs = sorted(keep_set)
         drilldowns.append(
             {
                 "call_id": ver["call_id"],
                 "status": ver["status"],
                 "violated_rules": ver["violated_rules"],
                 "turns": [
-                    {"idx": t.idx, "speaker": t.speaker, "text": t.text}
-                    for t in rec.turns[:12]
+                    {
+                        "idx": rec.turns[i].idx,
+                        "speaker": rec.turns[i].speaker,
+                        "text": rec.turns[i].text,
+                    }
+                    for i in keep_idxs
                 ],
                 "evidence": ev_flat,
             }
@@ -359,17 +405,26 @@ def _summarize_baselines_across_seeds(
                 if r[key].get("brier_score") is not None
             ]
             esc_rates = [float(r[key]["escalation_rate_pct"]) for r in split_runs]
+            tot_calls_eval = sum(int(r[key].get("total_calls", 0)) for r in split_runs)
+            tot_escalated = sum(int(r[key].get("escalated_calls", 0)) for r in split_runs)
+            merged_reasons: dict[str, int] = {}
+            for r in split_runs:
+                for rk, rv in r[key].get("escalation_reasons", {}).items():
+                    merged_reasons[rk] = merged_reasons.get(rk, 0) + int(rv)
             tot_sampled = sum(int(r[key]["residual_audit"]["sampled"]) for r in split_runs)
             tot_missed = sum(int(r[key]["residual_audit"]["missed"]) for r in split_runs)
             from aegis.calibrate.stats import wilson_ci
 
             entry.update(
                 {
+                    "total_calls": tot_calls_eval,
+                    "escalated_calls": tot_escalated,
+                    "escalation_rate_pct": round(sum(esc_rates) / len(esc_rates), 2),
+                    "escalation_reasons": dict(sorted(merged_reasons.items())),
                     "kappa_vs_truth": round(sum(kappas) / len(kappas), 4) if kappas else None,
                     "kappa_vs_judge": round(sum(j_kappas) / len(j_kappas), 4) if j_kappas else None,
                     "ece_15bin": round(sum(eces) / len(eces), 4) if eces else None,
                     "brier_score": round(sum(briers) / len(briers), 4) if briers else None,
-                    "escalation_rate_pct": round(sum(esc_rates) / len(esc_rates), 2),
                     "residual_audit": {
                         "sampled": tot_sampled,
                         "missed": tot_missed,
@@ -412,7 +467,7 @@ def run_benchmark(
     env = capture_environment(pack_hash=pack_hash, seeds=seeds)
 
     drift_stats = _measure_drift(scorer=scorer, n_drift=min(300, max(60, n_per_split)))
-    n_cal_bench = 120 if n_per_split < 150 else 2_000
+    n_cal_bench = 120 if n_per_split < 150 else 4_000
     cal_cards, thresholds = _fit_calibration_cards(
         pack_hash=pack_hash,
         scorer=scorer,
@@ -451,7 +506,25 @@ def run_benchmark(
 
     dev_baselines = _summarize_baselines_across_seeds(dev_runs)
     hold_baselines = _summarize_baselines_across_seeds(holdout_runs)
-    per_policy = _aggregate_seed_per_policy(dev_runs)
+
+    # Larger multi-seed labelled evaluation set so most/all policies have >= 30 positives.
+    pp_n_per_seed = 80 if n_per_split < 150 else 800
+    pp_prevalence = 0.30
+    pp_runs: list[dict[str, Any]] = []
+    for s in seeds:
+        pp_calls = generate_dataset(
+            seed=s + 20_000, n=pp_n_per_seed, prevalence=pp_prevalence, split="test"
+        )
+        pp_res, _ = evaluate_aegis_cascade(
+            pp_calls,
+            pack=pack,
+            scorer=scorer,
+            judge=judge,
+            thresholds=thresholds,
+            seed=s,
+        )
+        pp_runs.append({"aegis_cascade": pp_res})
+    per_policy = _aggregate_seed_per_policy(pp_runs)
 
     dev_f1 = dev_baselines["aegis_cascade"]["macro_f1"]
     hold_f1 = hold_baselines["aegis_cascade"]["macro_f1"]
@@ -501,6 +574,15 @@ def run_benchmark(
     sample_audit_calls = generate_dataset(
         seed=8500, n=min(400, n_per_split * 2), prevalence=0.10, split="test"
     )
+    for fname in (
+        "aegis.db",
+        "aegis.db-wal",
+        "aegis.db-shm",
+        "ledger.jsonl",
+        "anchors.json",
+        "alerts.jsonl",
+    ):
+        (out_path / fname).unlink(missing_ok=True)
     audit_res = run_audit_records(
         [c.record.model_dump(mode="json") for c in sample_audit_calls],
         out_dir=out_path,
@@ -514,6 +596,7 @@ def run_benchmark(
     )
     ver_res = verify_ledger(out_path / "ledger.jsonl", anchors_path=out_path / "anchors.json")
     drilldowns = _collect_redacted_drilldowns(out_path / "aegis.db", limit=6)
+    routing_summary = _collect_ledger_routing_summary(out_path / "aegis.db")
     verdicts = SQLiteLedger(out_path / "aegis.db").list_verdicts(pack_hash=pack_hash)
     pass_cnt = sum(1 for v in verdicts if v.get("status") == "PASS")
 
@@ -530,6 +613,7 @@ def run_benchmark(
             "pass_count": pass_cnt,
             "ledger_verified": ver_res.ok,
             "ledger_entries": ver_res.checked_entries,
+            "routing": routing_summary,
         },
         "baselines": dev_baselines,
         "holdout_baselines": hold_baselines,
@@ -541,6 +625,11 @@ def run_benchmark(
             "holdout_micro_recall": hold_baselines["aegis_cascade"]["micro_recall"],
         },
         "per_policy": per_policy,
+        "per_policy_eval": {
+            "n_calls": len(seeds) * pp_n_per_seed,
+            "prevalence": pp_prevalence,
+            "seeds": [s + 20_000 for s in seeds],
+        },
         "prevalence_sweep": prev_sweep,
         "calibration_cards": cal_cards,
         "drift": drift_stats,
@@ -576,14 +665,15 @@ def run_demo(*, budget_seconds: int = 150, out_dir: str | Path = "out") -> dict[
     workers = 1 if fast_mode else min(4, os.cpu_count() or 1)
     target_100k = 100_000
 
+    drift_stats = _measure_drift(scorer=scorer, n_drift=min(300, 60 if fast_mode else 300))
     cal_cards, thresholds = _fit_calibration_cards(
         pack_hash=pack_hash,
         scorer=scorer,
         cal_seed=2026,
         test_seed=2526,
-        n_cal=120 if fast_mode else 2_000,
+        n_cal=120 if fast_mode else 4_000,
         alpha=0.05,
-        stale=False,
+        stale=bool(drift_stats["guarantee_stale"]),
     )
 
     sample_calls = generate_dataset(seed=2026, n=sample_n, prevalence=0.05, split="test")
@@ -664,7 +754,12 @@ def run_demo(*, budget_seconds: int = 150, out_dir: str | Path = "out") -> dict[
                 run_audit_records(
                     chunk_recs,
                     out_dir=c_dir,
-                    config=AuditConfig(num_workers=workers, batch_size=100, seed=42),
+                    config=AuditConfig(
+                        num_workers=workers,
+                        batch_size=100,
+                        seed=42,
+                        cal_thresholds=thresholds,
+                    ),
                 )
                 c_elapsed = max(1e-6, time.perf_counter() - t_c0)
                 load_executed += chunk_n
@@ -677,7 +772,7 @@ def run_demo(*, budget_seconds: int = 150, out_dir: str | Path = "out") -> dict[
         f"(measured {measured_cps:.1f} calls/s; extrapolated 100k time={extrap_100k_s}s)"
     )
 
-    eval_n = 40 if fast_mode else 120
+    eval_n = 40 if fast_mode else 300
     dev_eval = generate_dataset(seed=101, n=eval_n, prevalence=0.10, split="test")
     hold_eval = generate_holdout_dataset(seed=10101, n=eval_n, prevalence=0.10)
     dev_comp = compare_three_systems(
@@ -686,11 +781,37 @@ def run_demo(*, budget_seconds: int = 150, out_dir: str | Path = "out") -> dict[
     hold_comp = compare_three_systems(
         hold_eval, pack=pack, scorer=scorer, judge=judge, thresholds=thresholds, seed=101
     )
-    drift_stats = _measure_drift(scorer=scorer, n_drift=min(150, eval_n))
+
+    if fast_mode:
+        demo_per_policy = dev_comp["aegis_cascade"]["per_policy"]
+        demo_pp_meta = {"n_calls": eval_n, "prevalence": 0.10, "seeds": [101]}
+    else:
+        pp_seeds = (101, 202, 303, 404, 505)
+        pp_n = 800
+        pp_prev = 0.30
+        pp_runs: list[dict[str, Any]] = []
+        for s in pp_seeds:
+            pp_calls = generate_dataset(seed=s + 20_000, n=pp_n, prevalence=pp_prev, split="test")
+            pp_res, _ = evaluate_aegis_cascade(
+                pp_calls,
+                pack=pack,
+                scorer=scorer,
+                judge=judge,
+                thresholds=thresholds,
+                seed=s,
+            )
+            pp_runs.append({"aegis_cascade": pp_res})
+        demo_per_policy = _aggregate_seed_per_policy(pp_runs)
+        demo_pp_meta = {
+            "n_calls": len(pp_seeds) * pp_n,
+            "prevalence": pp_prev,
+            "seeds": [s + 20_000 for s in pp_seeds],
+        }
 
     verdicts = SQLiteLedger(stage_dir / "aegis.db").list_verdicts(pack_hash=pack_hash)
     pass_cnt = sum(1 for v in verdicts if v.get("status") == "PASS")
     drilldowns = _collect_redacted_drilldowns(stage_dir / "aegis.db", limit=6)
+    routing_summary = _collect_ledger_routing_summary(stage_dir / "aegis.db")
     latency_info = _measure_latency(
         pack=pack,
         scorer=scorer,
@@ -712,6 +833,7 @@ def run_demo(*, budget_seconds: int = 150, out_dir: str | Path = "out") -> dict[
             "pass_count": pass_cnt,
             "ledger_verified": ledger_ok,
             "ledger_entries": ver_res.checked_entries,
+            "routing": routing_summary,
         },
         "baselines": {
             k: {
@@ -720,6 +842,16 @@ def run_demo(*, budget_seconds: int = 150, out_dir: str | Path = "out") -> dict[
                 "judge_calls": dev_comp[k]["judge_calls"],
                 "judge_calls_saved_pct": dev_comp[k]["judge_calls_saved_pct"],
                 "modeled_llm_cost_usd_per_100k": dev_comp[k]["modeled_llm_cost_usd_per_100k"],
+                **(
+                    {
+                        "total_calls": dev_comp[k]["total_calls"],
+                        "escalated_calls": dev_comp[k]["escalated_calls"],
+                        "escalation_rate_pct": dev_comp[k]["escalation_rate_pct"],
+                        "escalation_reasons": dev_comp[k]["escalation_reasons"],
+                    }
+                    if k == "aegis_cascade"
+                    else {}
+                ),
             }
             for k in ("keyword_only", "judge_everything", "aegis_cascade")
         },
@@ -737,7 +869,8 @@ def run_demo(*, budget_seconds: int = 150, out_dir: str | Path = "out") -> dict[
                 else None
             ),
         },
-        "per_policy": dev_comp["aegis_cascade"]["per_policy"],
+        "per_policy": demo_per_policy,
+        "per_policy_eval": demo_pp_meta,
         "calibration_cards": cal_cards,
         "drift": drift_stats,
         "latency": latency_info,

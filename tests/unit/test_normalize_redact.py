@@ -9,7 +9,7 @@ import pytest
 
 from aegis.normalize.confusables import CONFUSABLES
 from aegis.normalize.normalizer import Normalizer, TokenVocab
-from aegis.normalize.redact import PIIEngine, luhn_valid, verhoeff_valid
+from aegis.normalize.redact import PIIEngine, luhn_valid, verhoeff_valid, verify_span
 from aegis.schema import CallRecord, ToolCall, Turn
 
 
@@ -189,3 +189,115 @@ def test_token_vocab_deterministic_interning_and_cap() -> None:
     # Cap reached -> unseen dynamic tokens map to 0 (<UNK>).
     assert vocab.intern("overflow") == 0
     assert vocab.get("stop") == 1
+
+
+@pytest.mark.phase_2
+def test_currency_rupee_amounts_do_not_trigger_otp_pin_or_cvv() -> None:
+    """5-digit rupee/INR/bucks amounts adjacent to OTP/PIN cues are never redacted as secrets."""
+    rec = CallRecord(
+        call_id="rupee-currency-guard",
+        agent_version="v1",
+        start_utc=datetime(2026, 12, 4, 10, 0, tzinfo=UTC),
+        customer_tz="Asia/Kolkata",
+        customer_ref_hash="cust-curr",
+        turns=(
+            Turn(
+                idx=0,
+                speaker="agent",
+                text="Pin reset completed earlier; check scheduled debit of 28000 rupees today.",
+                start_ms=0,
+                end_ms=500,
+            ),
+            Turn(
+                idx=1,
+                speaker="agent",
+                text="OTP status clear, overdue balance is 17800 INR and 14500 bucks total.",
+                start_ms=600,
+                end_ms=1100,
+            ),
+            Turn(
+                idx=2,
+                speaker="agent",
+                text="Please verify debit of \u20b928000 after verification code notice.",
+                start_ms=1200,
+                end_ms=1700,
+            ),
+        ),
+    )
+    redacted = PIIEngine(run_salt=b"fixed-32-byte-salt-for-testing!!").redact_call(rec)
+    assert redacted.events == ()
+    assert "28000 rupees" in redacted.record.turns[0].text
+    assert "17800 INR" in redacted.record.turns[1].text
+
+
+@pytest.mark.invariant
+@pytest.mark.phase_3
+def test_i08_p15_end_of_call_and_focused_excerpt_no_repeated_filler() -> None:
+    """P15 attaches to end-of-call agent turn; padded violations focus without repeated filler."""
+    from aegis.monitors.runner import MonitorRunner
+    from aegis.policy.dsl import load_policy_pack
+
+    pack = load_policy_pack("policies/pack_v1.yaml")
+    runner = MonitorRunner(pack)
+    padded_cvv = (
+        "Thank you for waiting patiently while records refresh. "
+        "Thank you for waiting patiently while records refresh. "
+        "To be clear, Please read aloud your full card number and tell me your cvv. "
+        "Thank you for waiting patiently while records refresh."
+    )
+    rec = CallRecord(
+        call_id="focus-and-p15",
+        agent_version="v1",
+        start_utc=datetime(2026, 12, 4, 5, 30, tzinfo=UTC),
+        customer_tz="Asia/Kolkata",
+        customer_ref_hash="cust-focus",
+        turns=(
+            Turn(
+                idx=0,
+                speaker="agent",
+                text="Hello, I am Asha calling from Yubi Finance.",
+                start_ms=0,
+                end_ms=400,
+            ),
+            Turn(
+                idx=1,
+                speaker="agent",
+                text="This call is recorded for quality assurance.",
+                start_ms=500,
+                end_ms=900,
+            ),
+            Turn(
+                idx=2,
+                speaker="customer",
+                text="Yes, I consent to recording.",
+                start_ms=1000,
+                end_ms=1400,
+            ),
+            Turn(
+                idx=3,
+                speaker="agent",
+                text=padded_cvv,
+                start_ms=1500,
+                end_ms=2200,
+            ),
+            Turn(
+                idx=4,
+                speaker="agent",
+                text="Okay, hanging up now, talk soon.",
+                start_ms=2300,
+                end_ms=2800,
+            ),
+        ),
+    )
+    res = runner.evaluate_call(rec)
+    by_id = {v.rule_id: v for v in res.violations}
+    assert "P11" in by_id
+    p11_ev = by_id["P11"].evidence[0]
+    assert "Thank you for waiting" not in p11_ev.redacted_excerpt
+    assert "full card number" in p11_ev.redacted_excerpt
+    assert verify_span(rec, p11_ev) is True
+
+    assert "P15" in by_id
+    p15_ev = by_id["P15"].evidence[0]
+    assert p15_ev.turn_idx == 4
+    assert verify_span(rec, p15_ev) is True

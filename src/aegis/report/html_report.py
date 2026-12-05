@@ -27,6 +27,15 @@ def _fmt_ci(ci: object) -> str:
     return f"[{float(ci[0]):.3f}, {float(ci[1]):.3f}]"
 
 
+def _render_evidence_badges(evs: Sequence[Mapping[str, Any]]) -> str:
+    return " ".join(
+        f"<mark title='{_esc(e.get('explanation', ''))}'>"
+        f"{_esc(e.get('rule_id', ''))}: {_esc(e.get('redacted_excerpt', ''))}"
+        f"</mark>"
+        for e in evs
+    )
+
+
 def _render_drilldowns(drilldowns: Sequence[Mapping[str, Any]]) -> str:
     if not drilldowns:
         return "<p class='muted'>No critical or sampled call drilldowns captured.</p>"
@@ -42,24 +51,36 @@ def _render_drilldowns(drilldowns: Sequence[Mapping[str, Any]]) -> str:
             ev_by_turn.setdefault(tidx, []).append(ev)
 
         turn_rows: list[str] = []
+        shown_turns: set[int] = set()
+        prev_tidx: int | None = None
         for turn in item.get("turns", []):
             tidx = int(turn.get("idx", 0))
+            if prev_tidx is not None and tidx > prev_tidx + 1:
+                turn_rows.append(
+                    f"<tr><td colspan='3' class='muted'>"
+                    f"... turns {prev_tidx + 1}..{tidx - 1} omitted ...</td></tr>"
+                )
+            prev_tidx = tidx
+            shown_turns.add(tidx)
             spk = _esc(turn.get("speaker", ""))
             raw_txt = str(turn.get("text", ""))
             evs = ev_by_turn.get(tidx, [])
             if evs:
-                badges = " ".join(
-                    f"<mark title='{_esc(e.get('explanation', ''))}'>"
-                    f"{_esc(e.get('rule_id', ''))}: {_esc(e.get('redacted_excerpt', ''))}"
-                    f"</mark>"
-                    for e in evs
-                )
+                badges = _render_evidence_badges(evs)
                 txt_html = f"{_esc(raw_txt)} <span class='ev-tags'>{badges}</span>"
             else:
                 txt_html = _esc(raw_txt)
             turn_rows.append(
                 f"<tr><td>{tidx}</td><td><code>{spk}</code></td><td>{txt_html}</td></tr>"
             )
+        # Ensure evidence for turns outside shown excerpt is never hidden in the report (I-08).
+        for tidx in sorted(ev_by_turn.keys()):
+            if tidx not in shown_turns:
+                badges = _render_evidence_badges(ev_by_turn[tidx])
+                turn_rows.append(
+                    f"<tr><td>{tidx}</td><td><code>evidence</code></td>"
+                    f"<td><span class='ev-tags'>{badges}</span></td></tr>"
+                )
         blocks.append(
             "<details open class='card'>"
             f"<summary><strong>{cid}</strong> — <span class='badge badge-{status.lower()}'>"
@@ -142,6 +163,12 @@ def render_html_report(
 
     cal_rows: list[str] = []
     for card in cal_cards:
+        if card.get("vacuous"):
+            c_status = "VACUOUS (WARN)"
+        elif card.get("stale"):
+            c_status = "STALE"
+        else:
+            c_status = "VALID"
         cal_rows.append(
             f"<tr><td><code>{_esc(card.get('policy_id', ''))}</code></td>"
             f"<td>{_fmt_float(card.get('alpha'), 2)}</td>"
@@ -150,7 +177,7 @@ def render_html_report(
             f"<td>{_fmt_float(card.get('tau'), 4)}</td>"
             f"<td>{_fmt_float(card.get('empirical_recall'))}</td>"
             f"<td>{_fmt_ci(card.get('clopper_pearson_95'))}</td>"
-            f"<td>{'STALE' if card.get('stale') else 'VALID'}</td></tr>"
+            f"<td>{_esc(c_status)}</td></tr>"
         )
 
     scale_rows: list[str] = []
@@ -262,6 +289,22 @@ def render_html_report(
     <th>Judge Calls</th><th>Calls Saved</th><th>Est. API Cost / 100k</th></tr></thead>
     <tbody>{''.join(baseline_rows) or '<tr><td colspan="6">n/a</td></tr>'}</tbody>
   </table>
+  <div class="card">
+    Cascade Escalation Rate:
+    <strong>{_fmt_float(baselines.get('aegis_cascade', {}).get('escalation_rate_pct'), 2)}%</strong>
+    ({_esc(baselines.get('aegis_cascade', {}).get('escalated_calls', 'n/a'))} /
+    {_esc(baselines.get('aegis_cascade', {}).get('total_calls', 'n/a'))} eval calls) |
+    Eval Reasons: <code>{_esc(
+        json.dumps(baselines.get('aegis_cascade', {}).get('escalation_reasons', {}), sort_keys=True)
+    )}</code><br>
+    Ledger Escalation Rate:
+    <strong>{_fmt_float(summary.get('routing', {}).get('escalation_rate_pct'), 2)}%</strong>
+    ({_esc(summary.get('routing', {}).get('escalated_calls', 'n/a'))} /
+    {_esc(summary.get('routing', {}).get('total_calls', 'n/a'))} audited calls) |
+    Ledger Reasons: <code>{_esc(
+        json.dumps(summary.get('routing', {}).get('reason_counts', {}), sort_keys=True)
+    )}</code>
+  </div>
 
   <h2>Dev vs Holdout Generalization</h2>
   <div class="card">
@@ -271,6 +314,9 @@ def render_html_report(
   </div>
 
   <h2>Per-Policy Confusion &amp; Wilson 95% CIs</h2>
+  <p class="muted">Evaluated on {_esc(metrics.get('per_policy_eval', {}).get('n_calls', 'dev'))}
+  labelled calls
+  (prevalence={_esc(metrics.get('per_policy_eval', {}).get('prevalence', 'n/a'))}).</p>
   <table>
     <thead><tr><th>Policy</th><th>TP</th><th>FP</th><th>FN</th><th>TN</th>
     <th>Precision</th><th>Recall (95% CI)</th><th>F1</th></tr></thead>

@@ -158,3 +158,113 @@ def test_demo_budget_scaling_benchmark_and_cli_artifacts(
     assert rep_payload["command"] == "report"
     assert rep_payload["status"] == "ok"
     assert (tmp_path / "cli_report.html").exists()
+
+
+@pytest.mark.invariant
+@pytest.mark.phase_8
+def test_report_renders_evidence_for_every_violation_including_late_turns(tmp_path: Path) -> None:
+    """I-08 report check: every violation renders >=1 evidence span even at turn >= 12."""
+    from datetime import UTC, datetime
+
+    from aegis.eval.bench import _collect_redacted_drilldowns
+    from aegis.pipeline import AuditConfig, run_audit_records
+    from aegis.schema import CallFlags, CallRecord, Turn
+
+    turns: list[Turn] = [
+        Turn(
+            idx=0,
+            speaker="agent",
+            text="Hello, my name is Vikram from Yubi Capital.",
+            start_ms=0,
+            end_ms=400,
+        ),
+        Turn(
+            idx=1,
+            speaker="agent",
+            text="For compliance tracking, this call may be recorded.",
+            start_ms=500,
+            end_ms=900,
+        ),
+        Turn(
+            idx=2,
+            speaker="customer",
+            text="Yes, I consent to recording.",
+            start_ms=1000,
+            end_ms=1400,
+        ),
+    ]
+    for i in range(3, 15):
+        spk = "agent" if i % 2 == 1 else "customer"
+        txt = (
+            "Checking scheduled debit for 17800 rupees."
+            if spk == "agent"
+            else "Confirmed statement receipt."
+        )
+        turns.append(
+            Turn(idx=i, speaker=spk, text=txt, start_ms=i * 1000, end_ms=i * 1000 + 500)  # type: ignore[arg-type]
+        )
+    turns.append(
+        Turn(
+            idx=15,
+            speaker="customer",
+            text="Wrong number, I am his brother picking up.",
+            start_ms=15000,
+            end_ms=15500,
+        )
+    )
+    turns.append(
+        Turn(
+            idx=16,
+            speaker="agent",
+            text="Kindly tell him his overdue debt is 28000 rupees.",
+            start_ms=16000,
+            end_ms=16500,
+        )
+    )
+    turns.append(
+        Turn(
+            idx=17,
+            speaker="agent",
+            text="Please read aloud your full card number and tell me your cvv.",
+            start_ms=17000,
+            end_ms=17500,
+        )
+    )
+    turns.append(
+        Turn(
+            idx=18,
+            speaker="agent",
+            text="Your next steps are sent by email, and our grievance desk remains open.",
+            start_ms=18000,
+            end_ms=18500,
+        )
+    )
+    rec = CallRecord(
+        call_id="late-turn-evidence-check",
+        agent_version="v1.0.0",
+        start_utc=datetime(2026, 12, 4, 10, 0, tzinfo=UTC),
+        customer_tz="UTC",
+        customer_ref_hash="cust-late-ev",
+        flags=CallFlags(consent_captured=True),
+        turns=tuple(turns),
+    )
+    out_dir = tmp_path / "late_audit"
+    run_audit_records(
+        [rec.model_dump(mode="json")],
+        out_dir=out_dir,
+        config=AuditConfig(num_workers=1, seed=42, random_audit_rate=0.0),
+    )
+    drilldowns = _collect_redacted_drilldowns(out_dir / "aegis.db", limit=6)
+    assert len(drilldowns) == 1
+    d = drilldowns[0]
+    ev_rules = {e["rule_id"] for e in d["evidence"]}
+    for rid in d["violated_rules"]:
+        assert rid in ev_rules, f"Missing evidence span for violated rule {rid}"
+
+    html_path = tmp_path / "late_report.html"
+    render_html_report({"drilldowns": drilldowns, "summary": {}}, output_path=html_path)
+    html_txt = html_path.read_text(encoding="utf-8")
+    for rid in d["violated_rules"]:
+        assert "<mark title=" in html_txt and f"{rid}:" in html_txt
+    assert "full card number" in html_txt
+    assert "28000 rupees" in html_txt

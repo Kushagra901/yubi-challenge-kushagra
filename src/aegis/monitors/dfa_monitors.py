@@ -134,6 +134,8 @@ class Monitor:
         if state.evidence_turns:
             return state.evidence_turns
         if state.dfa_state in self._end_viol_states:
+            if self.spec.pattern == "eventually_at_end" and state.last_turn is not None:
+                return (state.last_turn,)
             if state.pending_turns:
                 return state.pending_turns
             if state.last_turn is not None:

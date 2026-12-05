@@ -5,8 +5,8 @@ from __future__ import annotations
 from typing import Final
 
 from aegis.judge.base import CallView, JudgeBackend, JudgeResult, PolicyRef
-from aegis.normalize.normalizer import Normalizer
-from aegis.normalize.redact import EvidenceSpan
+from aegis.normalize.normalizer import Normalizer, NormText
+from aegis.normalize.redact import EvidenceSpan, focus_sentence_span
 
 _NEGATIONS: Final[frozenset[str]] = frozenset(
     {"not", "never", "cannot", "cant", "wont", "dont", "nahi", "mat"}
@@ -75,8 +75,31 @@ _DEESCALATION_CUES: Final[tuple[str, ...]] = (
 )
 
 
-def _norm_tokens(normalizer: Normalizer, text: str) -> tuple[str, ...]:
-    return normalizer.normalize(text, include_omap=False).tokens
+def _norm_with_spans(normalizer: Normalizer, text: str) -> NormText:
+    return normalizer.normalize(text, include_omap=True)
+
+
+def _find_phrase_span(
+    norm: NormText, phrases: tuple[str, ...], *, check_neg: bool
+) -> tuple[int, int] | None:
+    tokens = norm.tokens
+    n = len(tokens)
+    for phrase in phrases:
+        ptoks = tuple(phrase.split(" "))
+        plen = len(ptoks)
+        if plen > n:
+            continue
+        for i in range(n - plen + 1):
+            if tokens[i : i + plen] == ptoks:
+                if check_neg:
+                    left = tokens[max(0, i - 4) : i]
+                    if any(w in _NEGATIONS for w in left):
+                        continue
+                    q_parity = sum(1 for w in tokens[:i] if w in _QUOTES) % 2
+                    if q_parity == 1:
+                        continue
+                return (norm.spans[i][0], norm.spans[i + plen - 1][1])
+    return None
 
 
 def _has_phrase(tokens: tuple[str, ...], phrases: tuple[str, ...], *, check_neg: bool) -> bool:
@@ -123,26 +146,28 @@ class OfflineEnsembleJudge(JudgeBackend):
             )
 
         speaker_target, phrases = cue_entry if cue_entry is not None else ("any", ())
-        turn_toks = [
-            (tidx, spk, txt, _norm_tokens(self._norm, txt))
+        turn_norms = [
+            (tidx, spk, txt, _norm_with_spans(self._norm, txt))
             for tidx, spk, txt in view.redacted_turns
         ]
 
         # View 1: Sentence/turn-window lexical view with negation and quotation scope
         v1_hit = False
         matched_spans: list[EvidenceSpan] = []
-        for tidx, spk, txt, toks in turn_toks:
+        for tidx, spk, txt, nobj in turn_norms:
             if speaker_target not in ("any", spk):
                 continue
-            if phrases and _has_phrase(toks, phrases, check_neg=True):
+            sp = _find_phrase_span(nobj, phrases, check_neg=True) if phrases else None
+            if sp is not None:
                 v1_hit = True
                 if txt:
+                    fs, fe = focus_sentence_span(txt, [sp], norm=nobj)
                     matched_spans.append(
                         EvidenceSpan(
                             turn_idx=tidx,
-                            orig_start=0,
-                            orig_end=len(txt),
-                            redacted_excerpt=txt,
+                            orig_start=fs,
+                            orig_end=fe,
+                            redacted_excerpt=txt[fs:fe],
                             rule_id=pid,
                             explanation=f"lexical view cue for {pid}",
                         )
@@ -155,16 +180,17 @@ class OfflineEnsembleJudge(JudgeBackend):
         # View 2: Cross-turn context view pairing customer cue with next agent reply
         v2_hit = False
         if pid in ("P02", "P06", "P07", "P10", "P12"):
-            for pos, (_, spk, _, toks) in enumerate(turn_toks):
+            for pos, (_, spk, _, nobj) in enumerate(turn_norms):
+                toks = nobj.tokens
                 if spk == "customer" and phrases and _has_phrase(toks, phrases, check_neg=True):
                     next_agent = next(
-                        (t for t in turn_toks[pos + 1 :] if t[1] == "agent"),
+                        (t for t in turn_norms[pos + 1 :] if t[1] == "agent"),
                         None,
                     )
                     if next_agent is None:
                         v2_hit = True
                     else:
-                        na_toks = next_agent[3]
+                        na_toks = next_agent[3].tokens
                         if pid == "P12":
                             if _has_phrase(
                                 na_toks,

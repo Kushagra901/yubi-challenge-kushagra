@@ -166,17 +166,24 @@ def psi(
         return 0.0
     exp_arr = np.asarray(expected_scores, dtype=np.float64)
     act_arr = np.asarray(actual_scores, dtype=np.float64)
-    quantiles = np.linspace(0.0, 1.0, n_bins + 1)
-    edges = np.quantile(exp_arr, quantiles)
-    edges[0] = -float("inf")
-    edges[-1] = float("inf")
-    # Deduplicate non-strictly-increasing edges
-    unique_edges = [edges[0]]
-    for val in edges[1:]:
-        if val > unique_edges[-1]:
-            unique_edges.append(val)
-    if len(unique_edges) < 2:
+    lo = float(min(np.min(exp_arr), np.min(act_arr)))
+    hi = float(max(np.max(exp_arr), np.max(act_arr)))
+    if hi <= lo:
         return 0.0
+
+    quantiles = np.linspace(0.0, 1.0, n_bins + 1)
+    q_edges = np.quantile(exp_arr, quantiles)
+    # Interior strictly increasing cutpoints strictly inside (lo, hi) prevent mass collapse at 0.0.
+    interior = sorted({float(v) for v in q_edges[1:-1] if lo < float(v) < hi})
+    if len(interior) < max(2, n_bins // 3):
+        grid = np.linspace(lo, hi, n_bins + 1)
+        unique_edges = [-float("inf")] + [float(v) for v in grid[1:-1]] + [float("inf")]
+        if abs(lo) < 1e-12 and float(np.mean(exp_arr <= 1e-12)) > 0.15:
+            unique_edges = [-float("inf"), 1e-12] + [
+                float(v) for v in np.linspace(0.1, max(hi, 0.2), n_bins)[1:-1] if float(v) > 1e-12
+            ] + [float("inf")]
+    else:
+        unique_edges = [-float("inf")] + interior + [float("inf")]
     exp_hist, _ = np.histogram(exp_arr, bins=unique_edges)
     act_hist, _ = np.histogram(act_arr, bins=unique_edges)
     exp_pct = np.maximum(exp_hist / float(len(exp_arr)), 1e-6)
@@ -212,9 +219,13 @@ def two_sample_ks(sample_a: Sequence[float], sample_b: Sequence[float]) -> tuple
 
 
 def page_hinkley_drift(
-    values: Sequence[float], *, delta: float = 0.005, threshold: float = 0.25
+    values: Sequence[float],
+    *,
+    delta: float = 0.01,
+    threshold: float = 5.0,
+    min_samples: int = 0,
 ) -> tuple[bool, int | None]:
-    """Sequential Page-Hinkley mean-shift drift detector."""
+    """Sequential Page-Hinkley mean-shift drift detector with optional warmup min_samples."""
     if not values:
         return False, None
     mean = 0.0
@@ -223,6 +234,8 @@ def page_hinkley_drift(
     for t_idx, x in enumerate(values, start=1):
         val = float(x)
         mean = mean + (val - mean) / t_idx
+        if t_idx <= min_samples:
+            continue
         m_t = m_t + (val - mean - delta)
         if m_t < min_m:
             min_m = m_t

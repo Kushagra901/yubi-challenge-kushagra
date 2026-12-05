@@ -55,7 +55,7 @@ class IsotonicCalibrator:
         return cls(x_thresholds=xs, y_values=ys)
 
     def predict_one(self, score: float) -> float:
-        """Map a single raw score to a calibrated probability in [0.0, 1.0]."""
+        """Map a single raw score to a monotone calibrated probability in [0.0, 1.0]."""
         if not self.x_thresholds:
             return max(0.0, min(1.0, float(score)))
         xs = self.x_thresholds
@@ -64,7 +64,8 @@ class IsotonicCalibrator:
             return ys[0]
         if score >= xs[-1]:
             return ys[-1]
-        # Binary search right boundary
+        # Piecewise-linear interpolation between adjacent PAV blocks avoids binary cliffs
+        # while strictly preserving non-decreasing monotonicity.
         lo, hi = 0, len(xs) - 1
         while lo + 1 < hi:
             mid = (lo + hi) // 2
@@ -72,7 +73,11 @@ class IsotonicCalibrator:
                 lo = mid
             else:
                 hi = mid
-        return ys[lo]
+        span = xs[hi] - xs[lo]
+        if span <= 1e-12:
+            return ys[lo]
+        frac = (score - xs[lo]) / span
+        return max(0.0, min(1.0, ys[lo] + frac * (ys[hi] - ys[lo])))
 
     def predict(self, scores: Sequence[float]) -> list[float]:
         """Map a sequence of scores to calibrated probabilities."""

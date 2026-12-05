@@ -56,6 +56,21 @@ _OTP_CUES: Final[frozenset[str]] = frozenset(
 )
 _DOB_CUES: Final[frozenset[str]] = frozenset({"dob", "birth", "born", "janamdin"})
 _PAN_CUES: Final[frozenset[str]] = frozenset({"pan", "pancard"})
+_CURRENCY_UNITS: Final[frozenset[str]] = frozenset(
+    {
+        "rupees",
+        "rupee",
+        "rs",
+        "inr",
+        "bucks",
+        "paisa",
+        "paise",
+        "lakh",
+        "lakhs",
+        "crore",
+        "crores",
+    }
+)
 _MONTH_WORDS: Final[frozenset[str]] = frozenset(
     {
         "jan",
@@ -346,6 +361,17 @@ def _classify_digit_runs(
         window_left = toks[max(0, ts - 6) : ts]
         window_right = toks[te : min(len(toks), te + 4)]
         ctx = set(window_left) | set(window_right)
+        left_adj = toks[ts - 1] if ts > 0 else ""
+        right_adj = toks[te] if te < len(toks) else ""
+        has_currency_prefix = "\u20b9" in norm.original[max(0, orig_s - 3) : orig_s]
+        is_currency_amount = (
+            left_adj in _CURRENCY_UNITS
+            or right_adj in _CURRENCY_UNITS
+            or has_currency_prefix
+        )
+        is_calendar_day = len(digits) <= 2 and (
+            left_adj in _MONTH_WORDS or right_adj in _MONTH_WORDS
+        )
 
         if luhn_valid(digits):
             matches.append(
@@ -387,13 +413,15 @@ def _classify_digit_runs(
             )
             continue
 
-        if len(digits) == 4 and any(c in _LAST4_CUES for c in toks[max(0, ts - 4) : ts]):
+        if not is_currency_amount and len(digits) == 4 and any(
+            c in _LAST4_CUES for c in toks[max(0, ts - 4) : ts]
+        ):
             matches.append(
                 _CandidateMatch("CARD_LAST4", turn_idx, speaker, orig_s, orig_e, digits, ts, te)
             )
             continue
 
-        if 3 <= len(digits) <= 6:
+        if not is_currency_amount and 3 <= len(digits) <= 6:
             if ctx & _CVV_CUES:
                 matches.append(
                     _CandidateMatch("CVV", turn_idx, speaker, orig_s, orig_e, digits, ts, te)
@@ -416,7 +444,7 @@ def _classify_digit_runs(
             )
             continue
 
-        if 2 <= len(digits) <= 12:
+        if not is_currency_amount and not is_calendar_day and 2 <= len(digits) <= 12:
             unmatched.append((digits, orig_s, orig_e))
 
     return matches, unmatched
@@ -576,6 +604,57 @@ class PIIEngine:
             events=tuple(events),
             placeholders=tuple(placeholders),
         )
+
+
+def focus_sentence_span(
+    text: str,
+    target_spans: list[tuple[int, int]] | tuple[tuple[int, int], ...],
+    *,
+    norm: NormText | None = None,
+) -> tuple[int, int]:
+    """Narrow [start, end) to the sentence containing the target match while keeping I-08 bounds."""
+    if not text:
+        return (0, 0)
+    resolved_norm = norm if norm is not None else Normalizer().normalize(text)
+    if not target_spans:
+        if resolved_norm.spans:
+            return (resolved_norm.spans[0][0], resolved_norm.spans[-1][1])
+        return (0, len(text))
+
+    valid = [
+        (max(0, s), min(len(text), e))
+        for s, e in target_spans
+        if 0 <= s < e <= len(text)
+    ]
+    if not valid:
+        if resolved_norm.spans:
+            return (resolved_norm.spans[0][0], resolved_norm.spans[-1][1])
+        return (0, len(text))
+
+    ms, me = valid[0]
+    sent_start = 0
+    for idx in range(ms - 1, -1, -1):
+        if text[idx] in ".!?\n" and (idx + 1 == len(text) or text[idx + 1].isspace()):
+            sent_start = idx + 1
+            break
+    while sent_start < ms and text[sent_start].isspace():
+        sent_start += 1
+
+    sent_end = len(text)
+    for idx in range(me, len(text)):
+        if text[idx] in ".!?\n":
+            sent_end = idx + 1
+            break
+    while sent_end > me and text[sent_end - 1].isspace():
+        sent_end -= 1
+
+    if sent_start >= sent_end:
+        return (ms, me)
+    if resolved_norm.spans and not any(
+        ts < sent_end and te > sent_start for ts, te in resolved_norm.spans
+    ):
+        return (ms, me)
+    return (sent_start, sent_end)
 
 
 def apply_redaction_to_slice(
