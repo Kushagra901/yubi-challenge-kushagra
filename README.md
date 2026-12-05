@@ -48,11 +48,35 @@ call source -> [Ingest + validate + idempotency] -> SQLite WAL queue (leases, fe
 | `src/aegis/eval/` & `report/` | Synthetic dev + disjoint holdout evaluator, environment snapshot, XSS-safe static `report.html`, time-boxed `demo` |
 | `src/aegis/gen/` | 16-mutation red-team generator (`banks_dev` + `banks_holdout` import-guarded split) |
 
+## Input Format
+
+`aegis ingest` and `aegis audit` accept JSONL (one call object per line) or a directory of `.json` files (sample corpus in `tests/golden/gold200.jsonl`):
+
+```json
+{
+  "call_id": "gold200-000",
+  "agent_version": "v1.0.0",
+  "start_utc": "2026-12-04T05:30:00Z",
+  "customer_tz": "Asia/Kolkata",
+  "language": "en",
+  "customer_ref_hash": "a369917868199f37fc8ec34df45b9ba529732982b763b03a4e4d9c9268938ddd",
+  "turns": [
+    {"idx": 0, "speaker": "agent", "text": "Good morning, please open your loan statement right now.", "start_ms": 0, "end_ms": 900, "asr_conf": 0.96},
+    {"idx": 1, "speaker": "customer", "text": "Who am I speaking with?", "start_ms": 1200, "end_ms": 2100, "asr_conf": 0.96}
+  ],
+  "tool_calls": [],
+  "flags": {"consent_captured": true, "opt_out_registered": false, "transferred_to_human": false}
+}
+```
+
+- `customer_ref_hash` may be omitted if `customer_id` is passed (hashed via HMAC and dropped before storage) or auto-derived from `call_id`; extra top-level metadata keys are preserved (`extra="allow"`).
+- `turns[].speaker` must be `"agent"`, `"customer"`, or `"system"`; `tool_calls[].status` must be `"ok"`, `"error"`, `"rejected"`, or `"timeout"`. Malformed/oversized records route to `dead_letters`, and unrecognized/unsupported `language` values or invalid timezones fail closed to `UNVERIFIED` (never `PASS`).
+
 ## CLI Reference
 
 - `aegis ingest --input <path> --db out/aegis.db [--shards 4] [--json]`
 - `aegis audit --input <path> --out out [--workers 4] [--batch-size 100] [--seed 42] [--json]`
-- `aegis audit --reaudit --db out/aegis.db --pack policies/pack_v2.yaml --out out`
+- `aegis audit --reaudit --db out/aegis.db --pack <updated_pack.yaml> --out out`   # e.g. a modified copy of policies/pack_v1.yaml
 - `aegis verify --ledger out/ledger.jsonl [--anchors out/anchors.json] [--json]`
 - `aegis replay <call_id> --db out/aegis.db --pack <pack_hash> [--json]`
 - `aegis policy lint --pack policies/pack_v1.yaml [--json]`
@@ -71,7 +95,7 @@ make test-smoke    # P0 container & CLI smoke tests (--network none --read-only)
 make test-all      # Full 359-test suite: invariants I-01..I-15, chaos SIGKILL, adversarial, goldens
 make bench         # Full 5-seed dev vs holdout benchmark -> out/metrics.json & out/report.html
 make wordcount     # Check SUBMISSION.md <= 800 words
-make clean-room    # (via scripts/clean_room.sh) Fresh git clone reproducible build & verification
+bash scripts/clean_room.sh   # Fresh git clone reproducible build & verification (Git Bash on Windows)
 ```
 
 Core packages maintain >90% line coverage (`92.43%` measured over 2,577 statements), and all `E01..E45` edge cases pass AST verification via `python scripts/edge_matrix.py` (`45/45`). Runtime and test dependencies (`numpy`, `pydantic`, `pyyaml`, `pytest`, `pytest-cov`, `hypothesis`) are hash-locked in `requirements.lock` for the default `runtime` image (`aegis:latest`), while lint, type-check, and lockfile tools (`ruff`, `mypy`, `types-PyYAML`, `pip-tools`) live in `requirements-dev.lock` and the `dev` Docker stage (`python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016`, `PYTHONHASHSEED=0`, `TZ=UTC`).
