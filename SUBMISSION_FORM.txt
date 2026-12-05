@@ -4,10 +4,10 @@ Yubi Engineering Campus Challenge - Submission Form Checklist
 1. Candidate Name & College Roll Number : Kushagra Srivastava (Vellore Institute of Technology, Bhopal | 23BAI10765)
 2. Selected Problem Statement           : Problem 4 - AI Voice Agent Safety & Invariant Verification
 3. Public GitHub Repository URL         : https://github.com/Kushagra901/yubi-challenge-kushagra
-4. Frozen Commit SHA (40 hex chars)     : [TO FILL AFTER FILLING PERSONAL DETAILS + FREEZE TAG PUSH]
+4. Frozen Commit SHA (40 hex chars)     : See refs/tags/submission-freeze (content commit 6232756880a7e326c601533f82640ce191dcfb5e)
 
 Freeze & Pre-Submit Checklist:
-- Fill [TO FILL] fields in SUBMISSION.md (currently 791/800 words) and re-run `make wordcount`.
+- SUBMISSION.md header Target Commit Hash set to 6232756880a7e326c601533f82640ce191dcfb5e (790/800 words, make wordcount ok).
 - Review 30 sampled records in `tests/golden/gold200.jsonl` manually to confirm label accuracy.
 - Read `AI_LOG.md` (P2, P3, P7, P8 real bugs) and rehearse architecture + trade-off explanations.
 - Run final `git tag submission-freeze` and `git push origin main --tags` BEFORE deadline; do not push after freeze.
