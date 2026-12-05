@@ -774,14 +774,14 @@
     }
   },
   "latency": {
-    "e2e_p50_ms": 4.1914,
-    "e2e_p95_ms": 9.8168,
-    "e2e_p99_ms": 13.1417,
-    "in_memory_calls_per_s": 206.8,
+    "e2e_p50_ms": 4.3767,
+    "e2e_p95_ms": 10.1046,
+    "e2e_p99_ms": 13.6439,
+    "in_memory_calls_per_s": 198.4,
     "measured_calls": 20000,
-    "tier1_p50_ms": 0.9317,
-    "tier1_p95_ms": 2.4878,
-    "tier1_p99_ms": 3.7013,
+    "tier1_p50_ms": 0.9687,
+    "tier1_p95_ms": 2.5985,
+    "tier1_p99_ms": 3.9164,
     "warmup_calls": 1000
   },
   "mutation_robustness": {
@@ -1181,20 +1181,20 @@
   "scaling": [
     {
       "calls": 1200,
-      "calls_per_s": 180.9,
-      "elapsed_s": 6.633,
+      "calls_per_s": 177.3,
+      "elapsed_s": 6.768,
       "workers": 1
     },
     {
       "calls": 1200,
-      "calls_per_s": 242.2,
-      "elapsed_s": 4.955,
+      "calls_per_s": 239.5,
+      "elapsed_s": 5.01,
       "workers": 2
     },
     {
       "calls": 1200,
-      "calls_per_s": 303.6,
-      "elapsed_s": 3.952,
+      "calls_per_s": 299.8,
+      "elapsed_s": 4.002,
       "workers": 4
     }
   ],

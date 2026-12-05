@@ -10,8 +10,8 @@ Offline, deterministic, fail-closed safety compliance verification and tamper-ev
 make run
 ```
 
-Runs `aegis demo --budget-seconds 150` inside a digest-pinned, non-root (`aegis`, UID 1000) Docker container (`--network none --read-only --tmpfs /tmp`), writing audited artifacts to `out/`:
-- Measured wall time (`150s` budget): **103.62s** (`scaled from 100000 to 30000 calls` @ `387.7 calls/s`); **110.69s** under `--cpus=2` throttling.
+Runs `aegis demo --budget-seconds 60` inside a digest-pinned, non-root (`aegis`, UID 1000) Docker container (`--network none --read-only --tmpfs /tmp`), writing audited artifacts to `out/`:
+- Measured wall time (`60s` budget): **47.92s** (`Scaled workload from 100,000 to 5,000 calls (5.0% of target; 20.0x reduction) to fit 60s budget`, measured `317.3 calls/s`).
 - Outputs in `out/`: `aegis.db`, `ledger.jsonl`, `anchors.json`, `alerts.jsonl`, `metrics.json`, and self-contained `report.html`.
 - Verify immediately: `make verify` (`status=ok`, verifying hash chains, canonical formatting, and `anchors.json` tail integrity).
 
@@ -60,14 +60,14 @@ call source -> [Ingest + validate + idempotency] -> SQLite WAL queue (leases, fe
 - `aegis calibrate --run --alpha 0.05 [--seed 2026]`
 - `aegis bench --out out [--budget-seconds 150] [--json]`
 - `aegis report --metrics out/metrics.json --out out/report.html [--json]`
-- `aegis demo --budget-seconds 150 [--out out] [--json]`
+- `aegis demo --budget-seconds 60 [--out out] [--json]`
 
 ## Tests, Linting & Reproducibility
 
 ```sh
 make lint          # ruff check + mypy --strict (62 source files)
 make test-smoke    # P0 container & CLI smoke tests (--network none --read-only)
-make test-all      # Full 355-test suite: invariants I-01..I-15, chaos SIGKILL, adversarial, goldens
+make test-all      # Full 359-test suite: invariants I-01..I-15, chaos SIGKILL, adversarial, goldens
 make bench         # Full 5-seed dev vs holdout benchmark -> out/metrics.json & out/report.html
 make wordcount     # Check SUBMISSION.md <= 800 words
 make clean-room    # (via scripts/clean_room.sh) Fresh git clone reproducible build & verification
