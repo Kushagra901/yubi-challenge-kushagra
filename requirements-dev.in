@@ -1,0 +1,5 @@
+-c requirements.lock
+ruff
+mypy
+types-PyYAML
+pip-tools

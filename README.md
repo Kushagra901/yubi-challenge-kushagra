@@ -65,7 +65,8 @@ call source -> [Ingest + validate + idempotency] -> SQLite WAL queue (leases, fe
 ## Tests, Linting & Reproducibility
 
 ```sh
-make lint          # ruff check + mypy --strict (62 source files)
+make build-dev     # Build dev Docker stage (ruff, mypy, types-PyYAML, pip-tools -> aegis:dev)
+make lint          # ruff check + mypy --strict in dev stage (62 source files)
 make test-smoke    # P0 container & CLI smoke tests (--network none --read-only)
 make test-all      # Full 359-test suite: invariants I-01..I-15, chaos SIGKILL, adversarial, goldens
 make bench         # Full 5-seed dev vs holdout benchmark -> out/metrics.json & out/report.html
@@ -73,7 +74,7 @@ make wordcount     # Check SUBMISSION.md <= 800 words
 make clean-room    # (via scripts/clean_room.sh) Fresh git clone reproducible build & verification
 ```
 
-Core packages maintain >90% line coverage (`92.43%` measured over 2,577 statements), and all `E01..E45` edge cases pass AST verification via `python scripts/edge_matrix.py` (`45/45`). Dependencies are hash-locked in `requirements.lock` inside `python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016`, with `PYTHONHASHSEED=0` and `TZ=UTC`.
+Core packages maintain >90% line coverage (`92.43%` measured over 2,577 statements), and all `E01..E45` edge cases pass AST verification via `python scripts/edge_matrix.py` (`45/45`). Runtime and test dependencies (`numpy`, `pydantic`, `pyyaml`, `pytest`, `pytest-cov`, `hypothesis`) are hash-locked in `requirements.lock` for the default `runtime` image (`aegis:latest`), while lint, type-check, and lockfile tools (`ruff`, `mypy`, `types-PyYAML`, `pip-tools`) live in `requirements-dev.lock` and the `dev` Docker stage (`python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016`, `PYTHONHASHSEED=0`, `TZ=UTC`).
 
 ## Assumptions & Environment Notes
 

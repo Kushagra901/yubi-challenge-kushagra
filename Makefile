@@ -1,4 +1,5 @@
 IMAGE := aegis:latest
+DEV_IMAGE := aegis:dev
 BASE_IMAGE := python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016
 P ?= 0
 
@@ -10,10 +11,13 @@ PREP_OUT = mkdir -p out
 CLEAN_CMD = rm -rf out data/generated .pytest_cache .mypy_cache .ruff_cache
 endif
 
-.PHONY: build prep-out run test test-smoke test-phase test-all test-heavy edge-matrix lint lint-ruff lint-mypy bench verify wordcount lock train clean
+.PHONY: build build-dev prep-out run test test-smoke test-phase test-all test-heavy edge-matrix lint lint-ruff lint-mypy bench verify wordcount lock train clean
 
 build:
 	docker build -t $(IMAGE) .
+
+build-dev:
+	docker build --target dev -t $(DEV_IMAGE) .
 
 prep-out:
 	$(PREP_OUT)
@@ -39,11 +43,11 @@ test-heavy: build
 edge-matrix: build
 	docker run --rm --network none --read-only --tmpfs /tmp --entrypoint python $(IMAGE) scripts/edge_matrix.py
 
-lint-ruff: build
-	docker run --rm --network none --read-only --tmpfs /tmp --entrypoint ruff $(IMAGE) check --no-cache src tests scripts
+lint-ruff: build-dev
+	docker run --rm --network none --read-only --tmpfs /tmp --entrypoint ruff $(DEV_IMAGE) check --no-cache src tests scripts
 
-lint-mypy: build
-	docker run --rm --network none --read-only --tmpfs /tmp --entrypoint mypy $(IMAGE) --strict --cache-dir /tmp/mypy_cache src
+lint-mypy: build-dev
+	docker run --rm --network none --read-only --tmpfs /tmp --entrypoint mypy $(DEV_IMAGE) --strict --cache-dir /tmp/mypy_cache src
 
 lint: lint-ruff lint-mypy
 
@@ -57,7 +61,7 @@ wordcount: build
 	docker run --rm --network none --read-only --tmpfs /tmp --entrypoint python $(IMAGE) scripts/wordcount.py SUBMISSION.md
 
 lock:
-	docker run --rm -v "$(CURDIR):/work" -w /work $(BASE_IMAGE) sh -c "pip install --no-cache-dir pip-tools && pip-compile --generate-hashes --allow-unsafe -o requirements.lock requirements.in"
+	docker run --rm -v "$(CURDIR):/work" -w /work $(BASE_IMAGE) sh -c "pip install --no-cache-dir pip-tools && pip-compile --generate-hashes --allow-unsafe -o requirements.lock requirements.in && pip-compile --generate-hashes --allow-unsafe -o requirements-dev.lock requirements-dev.in"
 
 train: build
 	docker run --rm --network none --read-only --tmpfs /tmp -v "$(CURDIR)/data:/app/data" --entrypoint python $(IMAGE) -m aegis.score.train

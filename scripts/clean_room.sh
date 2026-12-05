@@ -28,7 +28,7 @@ cd "$tmp_dir/repo"
 mkdir -p "$tmp_dir/out"
 
 echo "=== [2/7] Structure, size (<50MB), digest-pinning & secret hygiene ==="
-for req in README.md SUBMISSION.md Dockerfile requirements.lock src tests; do
+for req in README.md SUBMISSION.md Dockerfile requirements.lock requirements-dev.lock src tests; do
   test -e "$req" || { echo "MISSING required path: $req" >&2; exit 1; }
 done
 grep -qE '^FROM .*@sha256:[0-9a-f]{64}' Dockerfile || {
@@ -64,7 +64,8 @@ if [ "$run_elapsed" -ge 180 ]; then
   exit 1
 fi
 
-echo "=== [5/7] Verify produced ledger, wordcount, edge matrix, and lint ==="
+echo "=== [5/7] Verify produced ledger, wordcount, edge matrix, and lint (dev stage) ==="
+docker build --target dev -t aegis:clean-dev .
 docker run --rm --network none --read-only --tmpfs /tmp \
   -v "${host_out}:/app/out" aegis:clean verify --ledger /app/out/ledger.jsonl --json
 docker run --rm --network none --read-only --tmpfs /tmp \
@@ -72,9 +73,9 @@ docker run --rm --network none --read-only --tmpfs /tmp \
 docker run --rm --network none --read-only --tmpfs /tmp \
   --entrypoint python aegis:clean scripts/edge_matrix.py
 docker run --rm --network none --read-only --tmpfs /tmp \
-  --entrypoint ruff aegis:clean check --no-cache src tests scripts
+  --entrypoint ruff aegis:clean-dev check --no-cache src tests scripts
 docker run --rm --network none --read-only --tmpfs /tmp \
-  --entrypoint mypy aegis:clean --strict --cache-dir /tmp/mypy_cache src
+  --entrypoint mypy aegis:clean-dev --strict --cache-dir /tmp/mypy_cache src
 
 echo "=== [6/7] Full offline test suite inside aegis:clean ==="
 docker run --rm --network none --read-only --tmpfs /tmp \
@@ -85,6 +86,6 @@ docker build -t aegis:clean2 . >/dev/null
 docker run --rm --network none --entrypoint pip aegis:clean freeze > "$tmp_dir/freeze1.txt"
 docker run --rm --network none --entrypoint pip aegis:clean2 freeze > "$tmp_dir/freeze2.txt"
 diff -u "$tmp_dir/freeze1.txt" "$tmp_dir/freeze2.txt"
-sha256sum requirements.lock
+sha256sum requirements.lock requirements-dev.lock
 
 echo "CLEAN-ROOM VERIFICATION: ALL GATES PASSED"

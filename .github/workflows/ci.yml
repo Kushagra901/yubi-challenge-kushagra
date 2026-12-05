@@ -13,13 +13,16 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Build container image
+      - name: Build default runtime image
         run: make build
 
-      - name: Lint and type-check
+      - name: Build dev image for lint and type-check
+        run: make build-dev
+
+      - name: Lint and type-check (dev stage)
         run: make lint
 
-      - name: Run full test suite
+      - name: Run full test suite (runtime image)
         run: make test-all
 
       - name: Verify E01..E45 edge-case matrix
